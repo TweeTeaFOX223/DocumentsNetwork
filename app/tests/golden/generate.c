@@ -1,5 +1,8 @@
 /*
- * C版(server-cgi-bin/c_file)から正解データを作るためのプログラム。
+ * 旧C版から正解データを作るためのプログラム。
+ *
+ * C版のソースは削除済みのため、次のコマンドで履歴から取り出して使う。
+ *   git worktree add ../c-version 58b7460
  *
  * C版は時刻を乱数の種にし、未初期化のメモリを読む箇所もあるため、そのままでは
  * 結果を比較できない。リンカの --wrap で srand を種1に固定し、malloc をゼロ初期化する。
@@ -7,8 +10,9 @@
  * exp と log は Windows の ucrtbase.dll のものを使う。
  *
  * 使い方(0_data の3ファイルを ./data に置き、./result を作ったディレクトリで実行):
- *   gcc -O2 -w generate.c $(ls ../../../server-cgi-bin/c_file/X.c | grep -v main.c)
- *     -I../../../server-cgi-bin/c_file -Wl,--wrap=srand,--wrap=malloc,--wrap=exp,--wrap=log -lm -o generate
+ *   C=<c-versionの場所>/server-cgi-bin/c_file
+ *   gcc -O2 -w generate.c $(ls $C/X.c | grep -v main.c) -I$C
+ *     -Wl,--wrap=srand,--wrap=malloc,--wrap=exp,--wrap=log -lm -o generate
  *   ./generate <ケースのディレクトリ> <検索文書数>
  * ケースのディレクトリには、分かち書き済みのクエリを query.txt として置いておく。
  */

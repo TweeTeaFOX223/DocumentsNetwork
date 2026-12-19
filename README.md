@@ -197,8 +197,12 @@ cargo run --release -- --data ../0_data
 | `--seed <整数>`     | 初期配置の乱数の種。指定すると毎回同じ配置になる                                       |
 | `--no-open`         | 起動時にブラウザを開かない                                                             |
 
-#### 他のPCへ配布する場合
-ビルドすると `app/target/release/documents-network.exe` ができます。このファイルと `0_data` フォルダを同じ場所に置いて渡してください。受け取った側は、`documents-network.exe` をダブルクリックすれば使えます。
+#### ビルド済みのzipを使う場合（Windows）
+[Releases](https://github.com/TweeTeaFOX223/DocumentsNetwork/releases) にzipがあれば、ダウンロードして展開し、`documents-network.exe` をダブルクリックするだけで使えます。Rustのインストールは不要です。検索対象を変えるときは、展開先の `0_data` の中身を差し替えてください。
+
+zipの作り方は次のとおりです。実行ファイル、`0_data`、`0_query`、ライセンス表記が入ります。
+- GitHub：`v1.0.0` のような `v` で始まるタグをpushすると、テスト後にzipを作成し、Releasesに公開します。`main` へのpushとPull Requestでも、Actionsの実行結果からzipを取得できます。
+- 手元：PowerShell 7で `./package.ps1` を実行すると、`dist` フォルダに作成します。
 
 #### Dockerを使う場合
 ```
@@ -329,6 +333,7 @@ Search  : 100件
 | `app/src/search.rs`    | TF-IDFによる検索、類似貢献度ベクトルの計算                             |
 | `app/src/graph.rs`     | グラフ構成法（`KNN` / `MST` / `HML`）                                  |
 | `app/src/layout.rs`    | 可視化手法（`SE` / `MDS` / `CE` / `KK`）                               |
+| `package.ps1`          | 配布用zipの作成                                                        |
 | `app/tests/golden`     | 元のC言語版から作成した正解データ。`cargo test --release` で比較する（`SE` を除く） |
 
 ### C言語版から修正した計算

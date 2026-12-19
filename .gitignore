@@ -2,12 +2,14 @@
 # 0_data/*
 # !ここに文章データを配置.txt
 
-# batで作成したApacheサーバーのディレクトリを除外
+# 旧構成のbatで作成したApacheサーバーのディレクトリを除外
 server-cgi-bin/Apache24
 
 # node_modulesを除外
-server-mecab/server-mecab/node_modules
 client/node_modules
 
 # Rustのビルド成果物
 app/target
+
+# 配布用zip
+dist
