@@ -1,0 +1,454 @@
+//! 構成グラフのノードを2次元平面に配置する(SE / MDS / CE / KK)。
+//!
+//! 計算式と計算順序は元のC版(se.c / mds.c / ce.c / kk.c)に合わせている。
+
+use crate::graph::{path_lengths, Graph};
+use crate::rng::Rng;
+
+pub const WIDTH: f64 = 1600.0;
+pub const HEIGHT: f64 = 700.0;
+
+/// 反復の上限。C版と同じ値。
+const MAX_UPDATES: usize = 10_000_000;
+/// 勾配の2乗ノルムがこの値を下回ったら収束とみなす。
+const CONVERGED: f64 = 1.0e-4;
+/// コレスキー分解で正定値とみなす下限。
+const MIN_PIVOT: f64 = 1.0e-4;
+
+pub type Point = [f64; 2];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayoutType {
+    Se,
+    Mds,
+    Ce,
+    Kk,
+}
+
+impl LayoutType {
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "SE" => Some(Self::Se),
+            "MDS" => Some(Self::Mds),
+            "CE" => Some(Self::Ce),
+            "KK" => Some(Self::Kk),
+            _ => None,
+        }
+    }
+
+    /// C版で、実行のたびに初期配置が変わる手法かどうか。
+    pub fn is_randomized(self) -> bool {
+        matches!(self, Self::Ce | Self::Kk)
+    }
+}
+
+/// グラフを配置し、描画領域に収まる座標を返す。`graph`は連結であること。
+pub fn place(kind: LayoutType, graph: &Graph, seed: u32) -> Vec<Point> {
+    // ノードが偶然重なると勾配が発散するため、その場合は続きの乱数で配置し直す
+    let mut rng = Rng::new(seed);
+    for _ in 0..10 {
+        let points = match kind {
+            LayoutType::Se => spectral(graph, &mut rng),
+            LayoutType::Mds => mds(graph, &mut rng),
+            LayoutType::Ce => descend(CrossEntropy::new(graph), &mut rng),
+            LayoutType::Kk => descend(Spring::new(graph), &mut rng),
+        };
+        if let Some(points) = points.filter(|p| p.iter().flatten().all(|v| v.is_finite())) {
+            return fit(points);
+        }
+    }
+    fit(circle(graph.len()))
+}
+
+/// 配置を計算できなかった場合の代替。
+fn circle(n: usize) -> Vec<Point> {
+    (0..n)
+        .map(|i| {
+            let angle = std::f64::consts::TAU * i as f64 / n as f64;
+            [angle.cos(), angle.sin()]
+        })
+        .collect()
+}
+
+/// 上下左右に1%の余白を残して描画領域いっぱいに広げ、小数点以下6桁に丸める。
+fn fit(mut points: Vec<Point>) -> Vec<Point> {
+    for (axis, size) in [WIDTH, HEIGHT].into_iter().enumerate() {
+        let min = points.iter().map(|p| p[axis]).fold(f64::INFINITY, f64::min);
+        let max = points.iter().map(|p| p[axis]).fold(f64::NEG_INFINITY, f64::max);
+        let range = max - min;
+        for p in &mut points {
+            let ratio = if range > 0.0 { (p[axis] - min) / range } else { 0.5 };
+            p[axis] = ((0.98 * size * ratio + 0.01 * size) * 1e6).round() / 1e6;
+        }
+    }
+    points
+}
+
+fn to_points(axes: [Vec<f64>; 2]) -> Vec<Point> {
+    let [x, y] = axes;
+    x.into_iter().zip(y).map(|(x, y)| [x, y]).collect()
+}
+
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    a.iter().zip(b).fold(0.0, |sum, (x, y)| sum + x * y)
+}
+
+fn subtract_mean(v: &mut [f64]) {
+    let mean = v.iter().fold(0.0, |sum, x| sum + x) / v.len() as f64;
+    v.iter_mut().for_each(|x| *x -= mean);
+}
+
+/// スペクトラル法。
+fn spectral(graph: &Graph, rng: &mut Rng) -> Option<Vec<Point>> {
+    let n = graph.len();
+    let normalize = |v: &mut [f64]| {
+        let scale = 1.0 / dot(v, v).sqrt();
+        v.iter_mut().for_each(|x| *x *= scale);
+    };
+    let degree: Vec<f64> = graph
+        .iter()
+        .map(|row| row.iter().fold(0.0, |sum, e| sum + e.1))
+        .collect();
+    let max = degree.iter().copied().fold(0.0, f64::max);
+    let shift: Vec<f64> = degree.iter().map(|d| max - d).collect();
+
+    let mut axes: [Vec<f64>; 2] = Default::default();
+    for axis in &mut axes {
+        *axis = (0..n).map(|_| f64::from(rng.next() % 20000) / 10000.0 - 1.0).collect();
+        subtract_mean(axis);
+        normalize(axis);
+    }
+
+    for k in 0..2 {
+        let mut previous = f64::NAN;
+        for i in 0..10_000 {
+            // C版と同じく、shiftには座標を掛けずに加える
+            let mut next = shift.clone();
+            for (value, row) in next.iter_mut().zip(graph) {
+                for &(j, weight) in row {
+                    *value += weight * axes[k][j];
+                }
+            }
+            subtract_mean(&mut next);
+            normalize(&mut next);
+            // C版と同じく、最大値ではなく最後に変化した要素の差で収束を判定する
+            let mut error = 0.0;
+            for (new, old) in next.iter().zip(&axes[k]) {
+                let difference = (old - new).abs();
+                if difference != 0.0 {
+                    error = difference;
+                }
+            }
+            if k == 1 {
+                let overlap = dot(&next, &axes[0]);
+                for (value, first) in next.iter_mut().zip(&axes[0]) {
+                    *value -= overlap * first;
+                }
+            }
+            axes[k] = next;
+            if error < 1.0e-8 || (i > 0 && (error - previous).abs() < 1.0e-16) {
+                break;
+            }
+            previous = error;
+        }
+    }
+    Some(to_points(axes))
+}
+
+/// 多次元尺度法。
+fn mds(graph: &Graph, rng: &mut Rng) -> Option<Vec<Point>> {
+    let n = graph.len();
+    let normalize = |v: &mut [f64]| {
+        let scale = (1.0 / dot(v, v)).sqrt();
+        v.iter_mut().for_each(|x| *x *= scale);
+    };
+    let mut distance: Vec<Vec<f64>> = (0..n)
+        .map(|i| path_lengths(graph, i).into_iter().map(|d| d.map_or(-1.0, f64::from)).collect())
+        .collect();
+    // 行、列の順に平均を引く(二重中心化)
+    for row in &mut distance {
+        subtract_mean(row);
+    }
+    for j in 0..n {
+        let mean = distance.iter().fold(0.0, |sum, row| sum + row[j]) / n as f64;
+        distance.iter_mut().for_each(|row| row[j] -= mean);
+    }
+
+    let mut axes: [Vec<f64>; 2] = Default::default();
+    for axis in &mut axes {
+        *axis = (0..n)
+            .map(|_| {
+                let value = f64::from(rng.next() % 10000) / 10000.0;
+                if rng.next().is_multiple_of(2) { -value } else { value }
+            })
+            .collect();
+        normalize(axis);
+    }
+
+    for k in 0..2 {
+        for _ in 0..100 {
+            let mut next: Vec<f64> = distance
+                .iter()
+                .map(|row| row.iter().zip(&axes[k]).fold(0.0, |sum, (d, w)| sum - d * w))
+                .collect();
+            normalize(&mut next);
+            let error = next
+                .iter()
+                .zip(&axes[k])
+                .map(|(new, old)| (old - new).abs())
+                .fold(0.0, f64::max);
+            if k == 1 {
+                let overlap = dot(&next, &axes[0]);
+                for (value, first) in next.iter_mut().zip(&axes[0]) {
+                    *value -= overlap * first;
+                }
+            }
+            normalize(&mut next);
+            axes[k] = next;
+            if error < 1.0e-8 {
+                break;
+            }
+        }
+    }
+    Some(to_points(axes))
+}
+
+/// 1ノードずつ動かして目的関数を下げる手法(CE / KK)で共通の計算。
+trait Energy {
+    fn len(&self) -> usize;
+    /// ノード対の目的関数の値と、勾配に掛ける係数。`squared`は座標間の距離の2乗。
+    fn pair(&self, i: usize, j: usize, squared: f64) -> (f64, f64);
+    /// ノード対のヘッセ行列への寄与。(対角成分, 座標差の積に掛ける係数)を返す。
+    fn curvature(&self, i: usize, j: usize, squared: f64) -> (f64, f64);
+    /// ニュートン法の更新を採用できなかった場合の移動量。`None`なら収束不能。
+    fn fallback(&self, step: &Step, rng: &mut Rng) -> Point;
+}
+
+/// 更新を採用できなかったときに、代わりの移動量を決めるための情報。
+struct Step<'a> {
+    gradient: Point,
+    /// 下三角だけを使うヘッセ行列
+    hessian: [Point; 2],
+    /// 対角成分への寄与の絶対値の合計
+    diagonal: f64,
+    /// 移動量を採用できるかどうか
+    accept: &'a dyn Fn(Point) -> bool,
+}
+
+fn difference(a: Point, b: Point) -> (Point, f64) {
+    let d = [a[0] - b[0], a[1] - b[1]];
+    (d, d[0] * d[0] + d[1] * d[1])
+}
+
+/// 勾配が最大のノードを選び、ニュートン法で動かすことを収束するまで繰り返す。
+/// 途中で値が発散した場合は`None`を返す。
+fn descend(energy: impl Energy, rng: &mut Rng) -> Option<Vec<Point>> {
+    let n = energy.len();
+    let mut points: Vec<Point> = (0..n)
+        .map(|_| {
+            [(); 2].map(|_| {
+                let value = f64::from(rng.next() % 10000) / 10000.0;
+                if rng.next().is_multiple_of(2) { value } else { -value }
+            })
+        })
+        .collect();
+
+    let mut gradient = vec![[0.0; 2]; n];
+    let mut total = 0.0;
+    for i in 0..n {
+        for j in i + 1..n {
+            let (d, squared) = difference(points[i], points[j]);
+            let (value, slope) = energy.pair(i, j, squared);
+            total += value;
+            for h in 0..2 {
+                gradient[i][h] += slope * d[h];
+                gradient[j][h] -= slope * d[h];
+            }
+        }
+    }
+
+    for _ in 0..MAX_UPDATES {
+        let mut target = 0;
+        let mut max = dot(&gradient[0], &gradient[0]);
+        for (j, g) in gradient.iter().enumerate().skip(1) {
+            let norm = dot(g, g);
+            if norm > max {
+                target = j;
+                max = norm;
+            }
+        }
+        if !max.is_finite() {
+            return None;
+        }
+        if max < CONVERGED {
+            break;
+        }
+
+        let others = || (0..n).filter(|&j| j != target);
+        let mut hessian = [[0.0; 2]; 2];
+        let mut diagonal = 0.0;
+        for j in others() {
+            let (d, squared) = difference(points[target], points[j]);
+            let (same, cross) = energy.curvature(target, j, squared);
+            diagonal += same.abs();
+            hessian[0][0] += same;
+            hessian[1][1] += same;
+            hessian[0][0] += cross * d[0] * d[0];
+            hessian[1][0] += cross * d[1] * d[0];
+            hessian[1][1] += cross * d[1] * d[1];
+        }
+
+        // 移動によって目的関数が下がる場合だけ採用する
+        let accept = |step: Point| {
+            let mut benefit = 0.0;
+            for j in others() {
+                let (d, squared) = difference(points[target], points[j]);
+                benefit += energy.pair(target, j, squared).0;
+                let moved = [d[0] + step[0], d[1] + step[1]];
+                benefit -= energy.pair(target, j, dot(&moved, &moved)).0;
+            }
+            benefit > 0.0 && benefit.abs() < total
+        };
+        let step = solve(hessian, gradient[target]).filter(|&s| accept(s)).unwrap_or_else(|| {
+            let step = Step { gradient: gradient[target], hessian, diagonal, accept: &accept };
+            energy.fallback(&step, rng)
+        });
+
+        gradient[target] = [0.0; 2];
+        for j in (0..n).filter(|&j| j != target) {
+            let (d, squared) = difference(points[target], points[j]);
+            let slope = energy.pair(target, j, squared).1;
+            for h in 0..2 {
+                gradient[j][h] += slope * d[h];
+            }
+            let moved = [d[0] + step[0], d[1] + step[1]];
+            let slope = energy.pair(target, j, dot(&moved, &moved)).1;
+            for h in 0..2 {
+                gradient[target][h] += slope * moved[h];
+                gradient[j][h] -= slope * moved[h];
+            }
+        }
+        for h in 0..2 {
+            points[target][h] += step[h];
+        }
+    }
+    Some(points)
+}
+
+/// 2元連立方程式をコレスキー分解で解く。正定値でなければ`None`を返す。
+fn solve(a: [Point; 2], b: Point) -> Option<Point> {
+    if a[0][0] < MIN_PIVOT {
+        return None;
+    }
+    let l00 = a[0][0].sqrt();
+    let l10 = a[1][0] / l00;
+    let pivot = a[1][1] - l10 * l10;
+    if pivot < MIN_PIVOT {
+        return None;
+    }
+    let l11 = pivot.sqrt();
+    let y0 = b[0] / l00;
+    let y1 = (b[1] - l10 * y0) / l11;
+    let x1 = y1 / l11;
+    let x0 = (y0 - l10 * x1) / l00;
+    Some([x0, x1])
+}
+
+/// クロスエントロピー法。隣接ノードを引き寄せ、隣接しないノードを遠ざける。
+struct CrossEntropy {
+    adjacent: Vec<Vec<bool>>,
+}
+
+impl CrossEntropy {
+    fn new(graph: &Graph) -> Self {
+        let mut adjacent = vec![vec![false; graph.len()]; graph.len()];
+        for (i, row) in graph.iter().enumerate() {
+            for &(j, _) in row {
+                adjacent[i][j] = true;
+            }
+        }
+        Self { adjacent }
+    }
+}
+
+impl Energy for CrossEntropy {
+    fn len(&self) -> usize {
+        self.adjacent.len()
+    }
+
+    // C版ではノードの重みがすべて1で、2ノードの重みの和は常に2になる。
+    // そのため0.5 * 2 * squaredはsquaredそのものになる。
+    fn pair(&self, i: usize, j: usize, squared: f64) -> (f64, f64) {
+        if self.adjacent[i][j] {
+            (squared, -2.0)
+        } else {
+            (-(1.0 - (-squared).exp()).ln(), 2.0 / (squared.exp() - 1.0))
+        }
+    }
+
+    fn curvature(&self, i: usize, j: usize, squared: f64) -> (f64, f64) {
+        if self.adjacent[i][j] {
+            (2.0, 0.0)
+        } else {
+            let (grow, shrink) = (squared.exp(), (-squared).exp());
+            (-2.0 / (grow - 1.0), 4.0 / (grow + shrink - 2.0))
+        }
+    }
+
+    fn fallback(&self, step: &Step, _: &mut Rng) -> Point {
+        step.gradient.map(|g| g / step.diagonal)
+    }
+}
+
+/// ばねモデル法。最短経路長をばねの自然長とみなす。
+struct Spring {
+    length: Vec<Vec<f64>>,
+}
+
+impl Spring {
+    fn new(graph: &Graph) -> Self {
+        let length = (0..graph.len())
+            .map(|i| path_lengths(graph, i).into_iter().map(|d| d.map_or(-1.0, f64::from)).collect())
+            .collect();
+        Self { length }
+    }
+}
+
+impl Energy for Spring {
+    fn len(&self) -> usize {
+        self.length.len()
+    }
+
+    fn pair(&self, i: usize, j: usize, squared: f64) -> (f64, f64) {
+        let length = self.length[i][j];
+        if squared == 0.0 {
+            return (1.0, 1.0 / length);
+        }
+        let distance = squared.sqrt();
+        let gap = 1.0 - distance / length;
+        (gap * gap, gap / (length * distance))
+    }
+
+    fn curvature(&self, i: usize, j: usize, squared: f64) -> (f64, f64) {
+        let length = self.length[i][j];
+        let distance = squared.sqrt();
+        let slope = (1.0 - distance / length) / (length * distance);
+        (-slope, (1.0 / (length * length) + slope) / squared)
+    }
+
+    fn fallback(&self, step: &Step, rng: &mut Rng) -> Point {
+        let g = step.gradient;
+        // C版は行列の右上の成分を設定していない。ゼロとして扱う
+        let a = step.hessian;
+        let curvature = (a[0][0] * g[0]) * g[0] + (a[1][0] * g[0] + a[1][1] * g[1]) * g[1];
+        if curvature > 1.0e-4 {
+            let scale = dot(&g, &g) / curvature;
+            let candidate = g.map(|v| scale * v);
+            if dot(&candidate, &candidate) > 1.0e-4 && (step.accept)(candidate) {
+                return candidate;
+            }
+        }
+        let scale = f64::from(rng.next() % 100 + 1) / 1000.0;
+        g.map(|v| scale * v)
+    }
+}

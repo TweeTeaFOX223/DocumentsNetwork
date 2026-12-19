@@ -2,3 +2,6 @@
 0_query/* linguist-generated=true
 0_thesis/* linguist-generated=true
 *.sh text eol=lf
+client/vendor/** linguist-vendored=true -text
+app/tests/golden/** linguist-generated=true text eol=lf
+*.bat text eol=crlf

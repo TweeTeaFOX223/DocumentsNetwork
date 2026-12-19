@@ -1,57 +1,8 @@
 services:
-  client:
-    container_name: client
-    build:
-      context: .
-      dockerfile: ./settings/DockerfileClient
-    volumes:
-      - type: bind
-        source: ./client
-        target: /projects/client
-      - client_node_modules:/projects/client/node_modules
-    command: >-
-      sh -c "
-      npm install &&
-      echo '=================================================================' &&
-      echo 'アプリケーションが起動しました！' &&
-      echo '使用するには以下のURLを開いてください：' &&
-      echo 'http://localhost:3000/' &&
-      echo '=================================================================' &&
-      npx http-server -p 3000 -a 0.0.0.0 > /dev/null 2>&1
-      "
+  app:
+    build: .
+    init: true
     ports:
       - 3000:3000
-    tty: true
-  mecab:
-    container_name: mecab
-    build:
-      context: .
-      dockerfile: ./settings/DockerfileMeCab
     volumes:
-      - type: bind
-        source: ./server-mecab
-        target: /server-mecab
-    ports:
-      - 4000:4000
-    tty: true
-  cgi:
-    container_name: cgi
-    build:
-      context: .
-      dockerfile: ./settings/DockerfileCgi
-    ports:
-      - 80:80
-    volumes:
-      # ホスト側0_dataを一時参照用としてマウントし、
-      # 起動時に必要ファイルのみ /usr/lib/cgi-bin/data へコピーする
-      - ./0_data:/tmp/host-data:ro
-    command: >-
-      sh -c "
-      cp /tmp/host-data/uid.txt /usr/lib/cgi-bin/data/uid.txt &&
-      cp /tmp/host-data/doc.txt /usr/lib/cgi-bin/data/doc.txt &&
-      cp /tmp/host-data/wakachi.txt /usr/lib/cgi-bin/data/wakachi.txt &&
-      apachectl -D FOREGROUND
-      "
-
-volumes:
-  client_node_modules:
+      - ./0_data:/data:ro

@@ -6,11 +6,12 @@
     <head>
         <meta charset="UTF-8">
         <title>k-saito-browsing</title>
-        <script src="./node_modules/jquery/dist/jquery.min.js"></script>
-        <script src="./node_modules/jszip/dist/jszip.min.js"></script>
-        <script src="./node_modules/mermaid/dist/mermaid.min.js"></script>
+        <link rel="icon" href="data:,">
+        <script src="./vendor/jquery.min.js"></script>
+        <script src="./vendor/jszip.min.js"></script>
+        <script src="./vendor/mermaid.min.js"></script>
         <script src="./quality-metrics.js"></script>
-        <link rel="stylesheet" type="text/css" href="./node_modules/fomantic-ui-css/semantic.min.css">
+        <link rel="stylesheet" type="text/css" href="./vendor/fomantic-ui-css/semantic.min.css">
 <!-- ==== Begin Style ==== -->
         <style>
             .container-common {
@@ -773,7 +774,7 @@
                     <button id="close-architecture-guide" class="ui button" type="button">閉じる</button>
                 </div>
                 <div class="architecture-modal-note">
-                    このアプリは、クエリ文書を MeCab で分かち書きし、Apache CGI 側で類似文書検索・構成グラフ生成・可視化座標計算を行い、最後に client がネットワーク図と評価結果を表示する構成です。
+                    このアプリは、クエリ文書の分かち書き、類似文書検索・構成グラフ生成・可視化座標計算を1つのサーバー（documents-network）で行い、最後に client がネットワーク図と評価結果を表示する構成です。
                 </div>
                 <div class="architecture-mermaid-block">
                     <div class="quality-section-title">シーケンス図</div>
@@ -781,12 +782,12 @@
                 </div>
                 <div class="architecture-detail-grid">
                     <section class="architecture-detail-card">
-                        <h4>各サーバーの役割</h4>
+                        <h4>各部分の役割</h4>
                         <ul>
                             <li><strong>client</strong>: クエリ文書アップロード、Visual / Graph / Search の選択、グラフ描画、文書詳細表示、Request/Response Log、定量評価表示を担当します。</li>
-                            <li><strong>server-mecab</strong>: `normalText` を前処理し、MeCab により `wakachiText` を生成します。Apache CGI に渡す前の自然言語処理の入口です。</li>
-                            <li><strong>Apache CGI(main.cgi)</strong>: クエリとデータセットを比較し、類似文書集合の決定、類似貢献度計算、構成グラフ生成、可視化座標計算、JSON レスポンス出力を行います。</li>
-                            <li><strong>0_data / C内部処理</strong>: `uid.txt`、`doc.txt`、`wakachi.txt` をもとに、検索対象文書と中間計算データを扱います。</li>
+                            <li><strong>分かち書き（/api/wakachi）</strong>: `normalText` を前処理し、内蔵の IPADIC 辞書により `wakachiText` を生成します。</li>
+                            <li><strong>グラフ生成（/api/graph）</strong>: クエリとデータセットを比較し、類似文書集合の決定、類似貢献度計算、構成グラフ生成、可視化座標計算、JSON レスポンス出力を行います。</li>
+                            <li><strong>0_data / 索引</strong>: 起動時に `uid.txt`、`doc.txt`、`wakachi.txt` を読み込み、索引をメモリ上に保持します。`wakachi.txt` がなければ `doc.txt` から生成します。</li>
                         </ul>
                     </section>
                     <section class="architecture-detail-card">
@@ -984,7 +985,7 @@
         <script>
 
             // バックエンド側のパス
-            const pathKkData = "http://localhost/cgi-bin/main.cgi";
+            const pathKkData = "/api/graph";
 
             // 文書データ
             const documents = [];
@@ -1048,7 +1049,6 @@
             let viewCoordsState = { tx: 0, ty: 0, scale: 1 };
             let experimentCancelRequested = false;
             let selectedUploadFile = null;
-            let last503NoticeAt = 0;
             let architectureMermaidRendered = false;
 
             function getNowIsoString()
@@ -1868,7 +1868,7 @@
                             </div>
                         </div>
                         <div style="margin-top: -6px; margin-bottom: 10px; color: #4f5f6f; font-size: 13px;">
-                            Apache（CのCGI）とのリクエストとレスポンスを記録します。<br>
+                            サーバー（Rust）とのリクエストとレスポンスを記録します。<br>
                             Save latest / Save all でグラフ生成ログを含むJSONを保存できます。
                         </div>
                         <div class="ui two column stackable grid">
@@ -1919,15 +1919,6 @@
                 status.classList.toggle("is-error", Boolean(isError));
             }
 
-            function show503RecoveryNoticeIfNeeded()
-            {
-                const now = Date.now();
-                // 連続表示を抑止（同一操作中の多重アラート回避）
-                if (now - last503NoticeAt < 30000) return;
-                last503NoticeAt = now;
-                alert("Apache側で503エラーが発生しました。まれに発生するため、改善しない場合は Docker コンテナを再起動（docker compose down → docker compose up -d --build）してください。");
-            }
-
             function getCategorySummaryFromResponse(response)
             {
                 if (!response || !response.body || typeof response.body !== "object") return null;
@@ -1967,9 +1958,8 @@
                 try {
                     const response = await fetch(pathKkData, {
                         method: "POST",
-                        mode: "cors",
                         headers: {
-                            "Content-Type": "text/plain" 
+                            "Content-Type": "application/json"
                         },
                         body: JSON.stringify(requestPayload),
                     });
@@ -1985,10 +1975,8 @@
                     updateLogResponse(logRecord, response, responseText, responseJson);
 
                     if (!response.ok) {
-                        if (response.status === 503) {
-                            show503RecoveryNoticeIfNeeded();
-                        }
-                        updateLogError(logRecord, `HTTP ${response.status} ${response.statusText}`);
+                        const detail = responseJson?.error || response.statusText;
+                        updateLogError(logRecord, `HTTP ${response.status} ${detail}`);
                         return { success: false, logRecord };
                     }
 
@@ -2573,15 +2561,15 @@ sequenceDiagram
     autonumber
     actor U as 利用者
     participant C as client
-    participant M as server-mecab
-    participant A as Apache CGI(main.cgi)
-    participant D as 0_data / C内部処理
+    participant M as 分かち書き(/api/wakachi)
+    participant A as グラフ生成(/api/graph)
+    participant D as 索引(メモリ上の0_data)
 
     U->>C: クエリ文書をアップロードし、Visual / Graph / Search を選択
     C->>M: normalText を送信
     M-->>C: wakachiText を返却
     C->>A: name / normalText / wakachiText / networkType / graphType / searchNum を送信
-    A->>D: 検索対象データ読込・類似貢献度計算・構成グラフ生成
+    A->>D: 類似文書検索・類似貢献度計算・構成グラフ生成
     D-->>A: 類似文書集合 / グラフ構造 / 座標計算結果
     A-->>C: JSON response（nodes / edges / similarity）
     C->>C: SVGネットワーク図描画・カテゴリ表示・文書詳細表示
@@ -2725,9 +2713,9 @@ sequenceDiagram
             async function getWakachiSentence(sentence)
             {
                 // バックエンド側のパス
-                const pathServerMecab = "http://localhost:4000/";
+                const pathWakachi = "/api/wakachi";
 
-                const response = await fetch(pathServerMecab, {
+                const response = await fetch(pathWakachi, {
                     method: 'POST',
                     headers: {
                     'Content-Type': 'application/json',
@@ -2735,6 +2723,9 @@ sequenceDiagram
                     body: JSON.stringify({ text: sentence }),
                 });
 
+                if (!response.ok) {
+                    throw new Error(`分かち書きに失敗しました (HTTP ${response.status})`);
+                }
                 const  responseData    = await response.json();
                 const  wakachiSentence = responseData.wakachiSentence;
                 return wakachiSentence;

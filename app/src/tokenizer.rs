@@ -1,0 +1,122 @@
+//! 文章の前処理と分かち書き。
+
+use std::borrow::Cow;
+
+use lindera::dictionary::load_dictionary;
+use lindera::mode::Mode;
+use lindera::segmenter::Segmenter;
+
+/// 取り除く記号。読点への置換後に処理するため、半角カンマは含まない。
+const PUNCTUATION: &str =
+    "!\"#$%&'()*+-./:;<=>?@[]^_{|}~「」〔〕“”〈〉『』【】＆＊・（）＄＃＠。、？！｀＋￥％■※";
+
+pub struct Tokenizer(Segmenter);
+
+impl Tokenizer {
+    pub fn new() -> Result<Self, String> {
+        let dictionary = load_dictionary("embedded://ipadic")
+            .map_err(|e| format!("内蔵辞書を読み込めません: {e}"))?;
+        Ok(Self(Segmenter::new(Mode::Normal, dictionary, None)))
+    }
+
+    /// 前処理をした上で、単語を半角空白で区切った文字列を返す。
+    pub fn wakachi(&self, text: &str) -> Result<String, String> {
+        let text = preprocess(text);
+        let tokens = self
+            .0
+            .segment(Cow::Borrowed(&text))
+            .map_err(|e| format!("分かち書きに失敗しました: {e}"))?;
+        let words: Vec<&str> =
+            tokens.iter().map(|t| t.surface.trim()).filter(|w| !w.is_empty()).collect();
+        Ok(words.join(" "))
+    }
+
+    /// 複数の文書を、CPUのコア数に応じて並列に分かち書きする。
+    pub fn wakachi_all(&self, documents: &[String]) -> Result<Vec<String>, String> {
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let size = documents.len().div_ceil(threads).max(1);
+        std::thread::scope(|scope| {
+            let workers: Vec<_> = documents
+                .chunks(size)
+                .map(|chunk| {
+                    scope.spawn(move || {
+                        chunk.iter().map(|d| self.wakachi(d)).collect::<Result<Vec<_>, _>>()
+                    })
+                })
+                .collect();
+            let mut result = Vec::with_capacity(documents.len());
+            for worker in workers {
+                result.extend(worker.join().map_err(|_| "分かち書きの処理が異常終了しました")??);
+            }
+            Ok(result)
+        })
+    }
+}
+
+/// 数字の連続を0に統一し、記号と改行を取り除き、英数字の前後を空白で区切る。
+fn preprocess(text: &str) -> String {
+    let mut zeroed = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '0'..='9' => {
+                if !zeroed.ends_with('0') {
+                    zeroed.push('0');
+                }
+            }
+            _ => zeroed.push(c),
+        }
+    }
+    let mut result = String::with_capacity(zeroed.len());
+    let mut previous_is_alphanumeric = false;
+    for c in zeroed.to_lowercase().chars() {
+        if matches!(c, ',' | '\t' | '\r' | '\n') || PUNCTUATION.contains(c) {
+            continue;
+        }
+        let is_alphanumeric = matches!(c, 'a'..='z' | '0'..='9');
+        let is_space = matches!(c, ' ' | '\u{3000}');
+        if (is_space || is_alphanumeric != previous_is_alphanumeric) && !result.ends_with(' ') {
+            result.push(' ');
+        }
+        if !is_space {
+            result.push(c);
+        }
+        previous_is_alphanumeric = is_alphanumeric;
+    }
+    result.trim().to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 前処理は旧サーバーと同じ結果になる() {
+        for (input, expected) in [
+            ("2025年12月、\n発売！", "0 年 0 月発売"),
+            ("iPhone15は「高い」", "iphone0 は高い"),
+            ("A,B　 c", "ab c"),
+            ("１２３", "１２３"),
+            ("3.14と10,000", "00 と 00"),
+            ("", ""),
+        ] {
+            assert_eq!(preprocess(input), expected, "入力: {input}");
+        }
+    }
+
+    #[test]
+    fn 分かち書きができる() {
+        let tokenizer = Tokenizer::new().unwrap();
+        assert_eq!(tokenizer.wakachi("すもももももももものうち。").unwrap(), "すもも も もも も もも の うち");
+        assert_eq!(tokenizer.wakachi("a smart phone").unwrap(), "a smart phone");
+        assert_eq!(tokenizer.wakachi("！？").unwrap(), "");
+    }
+
+    #[test]
+    fn 並列に処理しても順序が変わらない() {
+        let tokenizer = Tokenizer::new().unwrap();
+        let documents: Vec<String> = (0..100).map(|i| format!("文書{}", "犬".repeat(i))).collect();
+        let expected: Vec<String> =
+            documents.iter().map(|d| tokenizer.wakachi(d).unwrap()).collect();
+        assert_eq!(tokenizer.wakachi_all(&documents).unwrap(), expected);
+    }
+}

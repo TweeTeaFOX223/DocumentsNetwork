@@ -1,0 +1,247 @@
+//! 画面の配信と、分かち書き・グラフ生成のAPI。
+
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use axum::extract::{DefaultBodyLimit, State};
+use axum::http::{header, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use axum::routing::post;
+use axum::{Json, Router};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::dataset::{parse_name, Dataset};
+use crate::graph::{self, GraphType};
+use crate::layout::{self, LayoutType};
+use crate::search::cosine;
+use crate::tokenizer::Tokenizer;
+
+/// 受け付けるリクエストの上限
+const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
+/// 表示する文書数の上限
+const MAX_NODES: usize = 1000;
+
+/// 実行ファイルに埋め込む画面のファイル。デバッグビルドでは、実行時にディスクから読む。
+#[derive(rust_embed::Embed)]
+#[folder = "../client"]
+#[include = "index.html"]
+#[include = "quality-metrics.js"]
+#[include = "vendor/*"]
+struct Assets;
+
+pub struct App {
+    pub dataset: Dataset,
+    pub tokenizer: Tokenizer,
+    /// 初期配置に使う乱数の種。`None`なら、CEとKKはリクエストのたびに変える
+    pub seed: Option<u32>,
+}
+
+/// 利用者の入力が原因で処理できない場合のエラー。
+#[derive(Debug)]
+pub struct BadRequest(pub String);
+
+#[derive(Deserialize)]
+struct WakachiRequest {
+    text: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WakachiResponse {
+    wakachi_sentence: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphRequest {
+    pub name: String,
+    pub normal_text: String,
+    /// 分かち書き済みのクエリ。省略した場合は`normalText`から生成する
+    pub wakachi_text: Option<String>,
+    pub network_type: String,
+    pub graph_type: String,
+    pub search_num: String,
+    pub seed: Option<u32>,
+}
+
+#[derive(Serialize)]
+pub struct GraphResponse {
+    pub edges: Vec<Edge>,
+    pub nodes: Vec<Node>,
+    /// 実際に使った乱数の種。リクエストの`seed`に指定すると同じ配置を再現できる
+    pub seed: u32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Edge {
+    pub x1: f64,
+    pub y1: f64,
+    pub x2: f64,
+    pub y2: f64,
+    pub similarity: f64,
+    pub source_id: usize,
+    pub source_file_name: String,
+    pub target_id: usize,
+    pub target_file_name: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Node {
+    pub category: usize,
+    pub keyword: String,
+    /// クエリ文書は1、検索対象の文書は「行番号 + 1」
+    pub id: usize,
+    pub file_name: String,
+    pub title: String,
+    pub cx: f64,
+    pub cy: f64,
+    pub r: u32,
+    pub color: String,
+}
+
+pub fn router(app: Arc<App>) -> Router {
+    Router::new()
+        .route("/api/wakachi", post(wakachi))
+        .route("/api/graph", post(graph_api))
+        .fallback(asset)
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .with_state(app)
+}
+
+async fn asset(uri: Uri) -> Response {
+    let path = match uri.path().trim_start_matches('/') {
+        "" => "index.html",
+        path => path,
+    };
+    match Assets::get(path) {
+        Some(file) => (
+            [
+                (header::CONTENT_TYPE, file.metadata.mimetype()),
+                (header::CACHE_CONTROL, "no-cache"),
+            ],
+            file.data,
+        )
+            .into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn wakachi(State(app): State<Arc<App>>, Json(request): Json<WakachiRequest>) -> Response {
+    run(move || {
+        let wakachi_sentence = app.tokenizer.wakachi(&request.text).map_err(BadRequest)?;
+        Ok(WakachiResponse { wakachi_sentence })
+    })
+    .await
+}
+
+async fn graph_api(State(app): State<Arc<App>>, Json(request): Json<GraphRequest>) -> Response {
+    run(move || app.generate(request)).await
+}
+
+/// 時間のかかる計算を専用のスレッドで実行し、結果をJSONで返す。
+async fn run<T, F>(work: F) -> Response
+where
+    T: Serialize + Send + 'static,
+    F: FnOnce() -> Result<T, BadRequest> + Send + 'static,
+{
+    let (status, message) = match tokio::task::spawn_blocking(work).await {
+        Ok(Ok(result)) => return Json(result).into_response(),
+        Ok(Err(BadRequest(message))) => (StatusCode::BAD_REQUEST, message),
+        Err(error) => {
+            eprintln!("処理が異常終了しました: {error}");
+            (StatusCode::INTERNAL_SERVER_ERROR, "処理が異常終了しました。".to_owned())
+        }
+    };
+    (status, Json(json!({ "error": message }))).into_response()
+}
+
+impl App {
+    pub fn generate(&self, request: GraphRequest) -> Result<GraphResponse, BadRequest> {
+        let invalid = |name: &str, value: &str| BadRequest(format!("{name}の値が不正です: {value}"));
+        let layout_type = LayoutType::parse(&request.network_type)
+            .ok_or_else(|| invalid("networkType", &request.network_type))?;
+        let graph_type = GraphType::parse(&request.graph_type)
+            .ok_or_else(|| invalid("graphType", &request.graph_type))?;
+        let limit = request
+            .search_num
+            .parse()
+            .ok()
+            .filter(|n| (2..=MAX_NODES).contains(n))
+            .ok_or_else(|| invalid("searchNum", &request.search_num))?;
+
+        let wakachi = match request.wakachi_text {
+            Some(text) => text,
+            None => self.tokenizer.wakachi(&request.normal_text).map_err(BadRequest)?,
+        };
+        let result = self.dataset.index.search(&wakachi, limit);
+        if result.hits.len() < 2 {
+            return Err(BadRequest(
+                "クエリ文書と共通する単語を持つ文書が見つかりませんでした。".to_owned(),
+            ));
+        }
+
+        let vectors: Vec<_> = result.hits.iter().map(|h| h.contribution.clone()).collect();
+        let graph = graph::build(graph_type, &vectors, result.vocabulary);
+        let seed = request.seed.or(self.seed).unwrap_or_else(|| {
+            // SEとMDSは、C版と同じく常に同じ初期配置から計算する
+            if layout_type.is_randomized() { time_seed() } else { 1 }
+        });
+        let points = layout::place(layout_type, &graph, seed);
+
+        let query_name = parse_name(&request.name);
+        let nodes: Vec<Node> = result
+            .hits
+            .iter()
+            .zip(&points)
+            .enumerate()
+            .map(|(i, (hit, point))| {
+                let (id, file_name, title) = match hit.document {
+                    None => (1, &query_name, &request.normal_text),
+                    Some(d) => (d + 2, &self.dataset.names[d], &self.dataset.texts[d]),
+                };
+                Node {
+                    category: hit.group,
+                    keyword: hit.keyword.clone(),
+                    id,
+                    file_name: file_name.clone(),
+                    title: title.clone(),
+                    cx: point[0],
+                    cy: point[1],
+                    r: if i == 0 { 12 } else { 6 },
+                    color: color(hit.group),
+                }
+            })
+            .collect();
+        let mut edges = Vec::new();
+        for (i, row) in graph.iter().enumerate() {
+            for &(k, _) in row.iter().filter(|&&(k, _)| k > i) {
+                edges.push(Edge {
+                    x1: nodes[i].cx,
+                    y1: nodes[i].cy,
+                    x2: nodes[k].cx,
+                    y2: nodes[k].cy,
+                    similarity: cosine(&vectors[i], &vectors[k]),
+                    source_id: nodes[i].id,
+                    source_file_name: nodes[i].file_name.clone(),
+                    target_id: nodes[k].id,
+                    target_file_name: nodes[k].file_name.clone(),
+                });
+            }
+        }
+        Ok(GraphResponse { edges, nodes, seed })
+    }
+}
+
+fn time_seed() -> u32 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |t| t.subsec_nanos() ^ t.as_secs() as u32)
+}
+
+/// グループ番号から色を決める。
+fn color(category: usize) -> String {
+    let x = (category as u32).wrapping_mul(2_654_435_761);
+    let channel = |shift: u32| 64 + ((x >> shift) & 0x7f);
+    format!("#{:02X}{:02X}{:02X}", channel(0), channel(8), channel(16))
+}

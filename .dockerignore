@@ -1,0 +1,7 @@
+*
+!app
+app/target
+!client/index.html
+!client/quality-metrics.js
+!client/vendor
+!LICENSE
