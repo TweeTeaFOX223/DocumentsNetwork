@@ -186,7 +186,7 @@ impl App {
         let vectors: Vec<_> = result.hits.iter().map(|h| h.contribution.clone()).collect();
         let graph = graph::build(graph_type, &vectors, result.vocabulary);
         let seed = request.seed.or(self.seed).unwrap_or_else(|| {
-            // SEとMDSは、C版と同じく常に同じ初期配置から計算する
+            // SEは乱数を使わず、MDSは初期値によらず同じ解に収束する
             if layout_type.is_randomized() { time_seed() } else { 1 }
         });
         let points = layout::place(layout_type, &graph, seed);
@@ -217,7 +217,7 @@ impl App {
             .collect();
         let mut edges = Vec::new();
         for (i, row) in graph.iter().enumerate() {
-            for &(k, _) in row.iter().filter(|&&(k, _)| k > i) {
+            for &k in row.iter().filter(|&&k| k > i) {
                 edges.push(Edge {
                     x1: nodes[i].cx,
                     y1: nodes[i].cy,

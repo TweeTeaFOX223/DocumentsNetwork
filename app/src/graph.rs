@@ -2,8 +2,8 @@
 
 use crate::search::Vector;
 
-/// 隣接リスト。要素は(隣接ノード, エッジの重み)。
-pub type Graph = Vec<Vec<(usize, f64)>>;
+/// 重みなし無向グラフの隣接リスト。
+pub type Graph = Vec<Vec<usize>>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GraphType {
@@ -83,11 +83,11 @@ fn knn(distance: &[Vec<f64>]) -> Graph {
                     continue;
                 }
                 if !linked[i][j] {
-                    graph[i].push((j, 1.0));
+                    graph[i].push(j);
                     linked[i][j] = true;
                 }
                 if !linked[j][i] {
-                    graph[j].push((i, 1.0));
+                    graph[j].push(i);
                     linked[j][i] = true;
                 }
                 used[i][j] = true;
@@ -114,7 +114,7 @@ pub fn path_lengths(graph: &Graph, start: usize) -> Vec<Option<u32>> {
     length[start] = Some(0);
     let mut queue = std::collections::VecDeque::from([(start, 0)]);
     while let Some((i, d)) = queue.pop_front() {
-        for &(j, _) in &graph[i] {
+        for &j in &graph[i] {
             if length[j].is_none() {
                 length[j] = Some(d + 1);
                 queue.push_back((j, d + 1));
@@ -147,8 +147,8 @@ fn mst(distance: &[Vec<f64>]) -> Graph {
         }
         let Some(k) = next else { break };
         in_tree[k] = true;
-        graph[parent[k]].push((k, 1.0));
-        graph[k].push((parent[k], 1.0));
+        graph[parent[k]].push(k);
+        graph[k].push(parent[k]);
         for j in 0..n {
             if !in_tree[j] && distance[k][j] < best[j] {
                 best[j] = distance[k][j];
@@ -173,7 +173,7 @@ fn hml(vectors: &[Vector], vocabulary: usize, distance: &[Vec<f64>]) -> Graph {
             weights[term as usize] = weight;
         }
         for (j, other) in vectors.iter().enumerate().skip(i + 1) {
-            if graph[i].iter().any(|&(k, _)| k == j) {
+            if graph[i].contains(&j) {
                 continue;
             }
             let similarity = other
@@ -188,8 +188,8 @@ fn hml(vectors: &[Vector], vocabulary: usize, distance: &[Vec<f64>]) -> Graph {
     // 安定ソートなので、同点は(i, j)の昇順のまま残る
     candidates.sort_by(|a, b| b.0.total_cmp(&a.0));
     for &(_, i, j) in candidates.iter().take(n.saturating_sub(1)) {
-        graph[i].push((j, 2.0));
-        graph[j].push((i, 2.0));
+        graph[i].push(j);
+        graph[j].push(i);
     }
     graph
 }

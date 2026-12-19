@@ -14,8 +14,8 @@ const GRAPHS: [(&str, &str, GraphType); 3] = [
     ("mst", "MST", GraphType::Mst),
     ("hml", "HML", GraphType::Hml),
 ];
-const LAYOUTS: [(&str, LayoutType); 4] = [
-    ("SE", LayoutType::Se),
+// SEはC版に誤りがあるため比較しない(se.cの計算はc-compatibleブランチに残している)
+const LAYOUTS: [(&str, LayoutType); 3] = [
     ("MDS", LayoutType::Mds),
     ("CE", LayoutType::Ce),
     ("KK", LayoutType::Kk),
@@ -59,7 +59,7 @@ fn read_graph(directory: &Path, name: &str) -> Graph {
         .map(|line| {
             line.split_whitespace()
                 .filter_map(|token| token.split_once(':'))
-                .map(|(id, weight)| (id.parse::<usize>().unwrap() - 1, weight.parse().unwrap()))
+                .map(|(id, _)| id.parse::<usize>().unwrap() - 1)
                 .collect()
         })
         .collect()

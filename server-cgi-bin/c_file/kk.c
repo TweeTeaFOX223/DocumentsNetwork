@@ -598,6 +598,11 @@ int	kkUpdateWeight(double *max)
 				kkMatA[h][k] += w*kkVecT[h]*kkVecT[k];
 	}
 
+//	上三角成分は未設定なので、下三角成分から写す
+	for(h = 0; h < kkDn; h++)
+		for(k = 0; k < h; k++) 
+			kkMatA[k][h] = kkMatA[h][k]; 
+
 //	対称行列 kkMatA と重みベクトル kkMatG の内積を計算
 	for(h = 0, w = 0.0; h < kkDn; h++)
 	{

@@ -1,6 +1,8 @@
 //! 構成グラフのノードを2次元平面に配置する(SE / MDS / CE / KK)。
 //!
-//! 計算式と計算順序は元のC版(se.c / mds.c / ce.c / kk.c)に合わせている。
+//! MDS・CE・KKの計算式と計算順序は、元のC版(mds.c / ce.c / kk.c)に合わせている。
+
+use nalgebra::{DMatrix, SymmetricEigen};
 
 use crate::graph::{path_lengths, Graph};
 use crate::rng::Rng;
@@ -48,7 +50,7 @@ pub fn place(kind: LayoutType, graph: &Graph, seed: u32) -> Vec<Point> {
     let mut rng = Rng::new(seed);
     for _ in 0..10 {
         let points = match kind {
-            LayoutType::Se => spectral(graph, &mut rng),
+            LayoutType::Se => spectral(graph),
             LayoutType::Mds => mds(graph, &mut rng),
             LayoutType::Ce => descend(CrossEntropy::new(graph), &mut rng),
             LayoutType::Kk => descend(Spring::new(graph), &mut rng),
@@ -99,60 +101,34 @@ fn subtract_mean(v: &mut [f64]) {
 }
 
 /// スペクトラル法。
-fn spectral(graph: &Graph, rng: &mut Rng) -> Option<Vec<Point>> {
+///
+/// ノルム1の制約のもとで、隣接ノード間の座標の差の2乗和を最小化する。解は、グラフ
+/// ラプラシアンの固有値を小さい順に並べたときの2番目と3番目の固有ベクトルになる
+/// (1番目は全ノードが同じ座標になる自明な解)。
+///
+/// C版(se.c)は反復式で座標を掛け忘れており、この最小解に収束していなかった。
+fn spectral(graph: &Graph) -> Option<Vec<Point>> {
     let n = graph.len();
-    let normalize = |v: &mut [f64]| {
-        let scale = 1.0 / dot(v, v).sqrt();
-        v.iter_mut().for_each(|x| *x *= scale);
-    };
-    let degree: Vec<f64> = graph
-        .iter()
-        .map(|row| row.iter().fold(0.0, |sum, e| sum + e.1))
-        .collect();
-    let max = degree.iter().copied().fold(0.0, f64::max);
-    let shift: Vec<f64> = degree.iter().map(|d| max - d).collect();
-
-    let mut axes: [Vec<f64>; 2] = Default::default();
-    for axis in &mut axes {
-        *axis = (0..n).map(|_| f64::from(rng.next() % 20000) / 10000.0 - 1.0).collect();
-        subtract_mean(axis);
-        normalize(axis);
+    if n < 3 {
+        return Some((0..n).map(|i| [i as f64, 0.0]).collect());
     }
-
-    for k in 0..2 {
-        let mut previous = f64::NAN;
-        for i in 0..10_000 {
-            // C版と同じく、shiftには座標を掛けずに加える
-            let mut next = shift.clone();
-            for (value, row) in next.iter_mut().zip(graph) {
-                for &(j, weight) in row {
-                    *value += weight * axes[k][j];
-                }
-            }
-            subtract_mean(&mut next);
-            normalize(&mut next);
-            // C版と同じく、最大値ではなく最後に変化した要素の差で収束を判定する
-            let mut error = 0.0;
-            for (new, old) in next.iter().zip(&axes[k]) {
-                let difference = (old - new).abs();
-                if difference != 0.0 {
-                    error = difference;
-                }
-            }
-            if k == 1 {
-                let overlap = dot(&next, &axes[0]);
-                for (value, first) in next.iter_mut().zip(&axes[0]) {
-                    *value -= overlap * first;
-                }
-            }
-            axes[k] = next;
-            if error < 1.0e-8 || (i > 0 && (error - previous).abs() < 1.0e-16) {
-                break;
-            }
-            previous = error;
+    let mut laplacian = DMatrix::zeros(n, n);
+    for (i, row) in graph.iter().enumerate() {
+        laplacian[(i, i)] = row.len() as f64;
+        for &j in row {
+            laplacian[(i, j)] = -1.0;
         }
     }
-    Some(to_points(axes))
+    let eigen = SymmetricEigen::new(laplacian);
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|&a, &b| eigen.eigenvalues[a].total_cmp(&eigen.eigenvalues[b]));
+    let axis = |rank: usize| {
+        let vector = eigen.eigenvectors.column(order[rank]);
+        // 固有ベクトルの符号は任意なので、絶対値が最大の成分を正にして左右の向きを固定する
+        let sign = vector[vector.icamax()].signum();
+        vector.iter().map(|v| v * sign).collect()
+    };
+    Some(to_points([axis(1), axis(2)]))
 }
 
 /// 多次元尺度法。
@@ -363,7 +339,7 @@ impl CrossEntropy {
     fn new(graph: &Graph) -> Self {
         let mut adjacent = vec![vec![false; graph.len()]; graph.len()];
         for (i, row) in graph.iter().enumerate() {
-            for &(j, _) in row {
+            for &j in row {
                 adjacent[i][j] = true;
             }
         }
@@ -438,9 +414,11 @@ impl Energy for Spring {
 
     fn fallback(&self, step: &Step, rng: &mut Rng) -> Point {
         let g = step.gradient;
-        // C版は行列の右上の成分を設定していない。ゼロとして扱う
+        // 勾配方向の曲率。行列は対称なので、右上の成分には左下の値を使う
+        // (C版は右上の成分を設定しないまま使っていた)
         let a = step.hessian;
-        let curvature = (a[0][0] * g[0]) * g[0] + (a[1][0] * g[0] + a[1][1] * g[1]) * g[1];
+        let curvature =
+            (a[0][0] * g[0] + a[1][0] * g[1]) * g[0] + (a[1][0] * g[0] + a[1][1] * g[1]) * g[1];
         if curvature > 1.0e-4 {
             let scale = dot(&g, &g) / curvature;
             let candidate = g.map(|v| scale * v);
@@ -450,5 +428,29 @@ impl Energy for Spring {
         }
         let scale = f64::from(rng.next() % 100 + 1) / 1000.0;
         g.map(|v| scale * v)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn スペクトラル法は一本道のグラフで理論解と一致する() {
+        // 一本道のラプラシアンの固有ベクトルはcos(πk(i + 1/2) / n)になる
+        let n = 20;
+        let graph: Graph = (0..n)
+            .map(|i| (0..n).filter(|&j| usize::abs_diff(i, j) == 1).collect())
+            .collect();
+        let expected = |k: f64| -> Vec<f64> {
+            (0..n).map(|i| (std::f64::consts::PI * k * (i as f64 + 0.5) / n as f64).cos()).collect()
+        };
+        let points = spectral(&graph).unwrap();
+        for (axis, k) in [(0, 1.0), (1, 2.0)] {
+            let actual: Vec<f64> = points.iter().map(|p| p[axis]).collect();
+            let expected = expected(k);
+            let cosine = dot(&actual, &expected) / dot(&expected, &expected).sqrt();
+            assert!((cosine.abs() - 1.0).abs() < 1e-9, "{k}番目: {cosine}");
+        }
     }
 }

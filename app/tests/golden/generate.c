@@ -44,7 +44,7 @@ int main(int argc, char **argv) {
   char path[1024], graphPath[64];
   const char *graphs[] = {"KNN", "MST", "HML"};
   const char *files[] = {"knn", "mst", "hml"};
-  const char *layouts[] = {"SE", "MDS", "CE", "KK"};
+  const char *layouts[] = {"MDS", "CE", "KK"};
 
   HMODULE ucrt = LoadLibraryA("ucrtbase.dll");
   ucrtExp = (mathFunction)GetProcAddress(ucrt, "exp");
@@ -89,7 +89,7 @@ int main(int argc, char **argv) {
     snprintf(graphPath, sizeof(graphPath), "./result/%s.txt", files[g]);
     snprintf(path, sizeof(path), "%s/%s.txt", argv[1], files[g]);
     copyText(graphPath, path);
-    for (int l = 0; l < 4; l++) {
+    for (int l = 0; l < 3; l++) {
       const char *netArgs[] = {graphPath, "./result/uidk.txt", "./result/edge.txt",
                                "./result/node.txt", "./result/category.txt"};
       __real_srand(1);
