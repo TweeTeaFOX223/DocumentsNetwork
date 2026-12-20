@@ -2,6 +2,9 @@
 
 use std::collections::HashMap;
 
+/// 類似の理由として返す単語の数
+const TOP_WORDS: usize = 5;
+
 /// 疎ベクトル。要素は(単語ID, 値)で、文書内で単語が最初に現れた順に並ぶ。
 pub type Vector = Vec<(u32, f64)>;
 
@@ -22,6 +25,10 @@ pub struct Hit {
     pub keyword: String,
     /// 説明語ごとに1から振る番号
     pub group: usize,
+    /// クエリ文書とのコサイン類似度
+    pub similarity: f64,
+    /// 類似度への貢献が大きい単語と、類似度に占める割合。大きい順に並ぶ
+    pub top_words: Vec<(String, f64)>,
     /// ノルム1に正規化した類似貢献度ベクトル
     pub contribution: Vector,
 }
@@ -132,7 +139,7 @@ impl Index {
         let mut groups: HashMap<u32, usize> = HashMap::new();
         let hits = scores
             .into_iter()
-            .map(|(document, _)| {
+            .map(|(document, similarity)| {
                 let raw: Vector = vectors[document]
                     .iter()
                     .map(|&(term, weight)| {
@@ -149,10 +156,19 @@ impl Index {
                 }
                 let next = groups.len() + 1;
                 let group = *groups.entry(best.0).or_insert(next);
-                let keyword = match self.words.get(best.0 as usize) {
+                let word = |term: u32| match self.words.get(term as usize) {
                     Some(word) => word.clone(),
-                    None => extra[best.0 as usize - self.words.len()].clone(),
+                    None => extra[term as usize - self.words.len()].clone(),
                 };
+                let keyword = word(best.0);
+                // 安定ソートなので、同点でも先頭は説明語と一致する
+                let mut top: Vec<_> = raw.iter().filter(|(_, value)| *value > 0.0).collect();
+                top.sort_by(|a, b| b.1.total_cmp(&a.1));
+                let top_words = top
+                    .into_iter()
+                    .take(TOP_WORDS)
+                    .map(|&(term, value)| (word(term), value / similarity))
+                    .collect();
                 // C版は中間ファイルに有効数字7桁で書き出していた。
                 // 同点の判定が変わらないよう、ここでも同じ桁に丸める
                 let mut contribution: Vector = raw
@@ -160,7 +176,14 @@ impl Index {
                     .map(|(term, value)| (term, round_significant(value)))
                     .collect();
                 normalize(&mut contribution);
-                Hit { document: document.checked_sub(1), keyword, group, contribution }
+                Hit {
+                    document: document.checked_sub(1),
+                    keyword,
+                    group,
+                    similarity,
+                    top_words,
+                    contribution,
+                }
             })
             .collect();
         SearchResult { hits, vocabulary }
@@ -218,6 +241,20 @@ mod tests {
         let result = index().search("犬 が 鳴く", 10);
         let documents: Vec<_> = result.hits.iter().map(|h| h.document).collect();
         assert_eq!(documents, [None, Some(3), Some(0)]);
+    }
+
+    #[test]
+    fn 貢献の大きい単語は説明語から始まり割合の合計が1になる() {
+        let result = index().search("犬 が 鳴く", 10);
+        assert!((result.hits[0].similarity - 1.0).abs() < 1e-12);
+        for hit in &result.hits {
+            assert_eq!(hit.top_words[0].0, hit.keyword);
+            assert!(hit.top_words.is_sorted_by(|a, b| a.1 >= b.1));
+            // 共通する単語は5語以下なので、すべて含まれる
+            let total: f64 = hit.top_words.iter().map(|(_, share)| share).sum();
+            assert!((total - 1.0).abs() < 1e-12);
+        }
+        assert_eq!(result.hits[2].top_words.len(), 1);
     }
 
     #[test]

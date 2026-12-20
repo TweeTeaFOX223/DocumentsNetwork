@@ -52,6 +52,19 @@ fn 空白と改行を含むクエリでもノードの情報が崩れない() {
 }
 
 #[test]
+fn 順位と類似度と貢献の大きい単語を返す() {
+    let response = app().generate(request("犬が公園で走る")).unwrap();
+    for (i, node) in response.nodes.iter().enumerate() {
+        assert_eq!(node.rank, i);
+        assert_eq!(node.contributions[0].word, node.keyword);
+        assert!((1..=5).contains(&node.contributions.len()));
+        assert!(node.contributions.iter().map(|c| c.share).sum::<f64>() <= 1.000001);
+    }
+    assert!(response.nodes.is_sorted_by(|a, b| a.query_similarity >= b.query_similarity));
+    assert!((response.nodes[0].query_similarity - 1.0).abs() < 1e-9);
+}
+
+#[test]
 fn すべての手法で座標が描画領域に収まる() {
     let app = app();
     for network_type in ["SE", "MDS", "CE", "KK"] {

@@ -92,6 +92,12 @@ pub struct Edge {
 pub struct Node {
     pub category: usize,
     pub keyword: String,
+    /// クエリ文書との類似度の順位。クエリ文書自身は0
+    pub rank: usize,
+    /// クエリ文書とのコサイン類似度
+    pub query_similarity: f64,
+    /// 類似度への貢献が大きい単語。大きい順に最大5語
+    pub contributions: Vec<Contribution>,
     /// クエリ文書は1、検索対象の文書は「行番号 + 1」
     pub id: usize,
     pub file_name: String,
@@ -100,6 +106,13 @@ pub struct Node {
     pub cy: f64,
     pub r: u32,
     pub color: String,
+}
+
+#[derive(Serialize)]
+pub struct Contribution {
+    pub word: String,
+    /// クエリ文書との類似度に占める割合
+    pub share: f64,
 }
 
 pub fn router(app: Arc<App>) -> Router {
@@ -205,6 +218,13 @@ impl App {
                 Node {
                     category: hit.group,
                     keyword: hit.keyword.clone(),
+                    rank: i,
+                    query_similarity: hit.similarity,
+                    contributions: hit
+                        .top_words
+                        .iter()
+                        .map(|(word, share)| Contribution { word: word.clone(), share: *share })
+                        .collect(),
                     id,
                     file_name: file_name.clone(),
                     title: title.clone(),

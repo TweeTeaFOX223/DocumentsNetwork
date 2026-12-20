@@ -185,7 +185,10 @@
             .tab-button:focus-visible,
             #box-form .generate-button:focus-visible,
             .app-links .ui.button:focus-visible,
-            .container-color-control .ui.button:focus-visible {
+            .container-color-control .ui.button:focus-visible,
+            .container-color-control input:focus-visible,
+            .doc-tab:focus-visible,
+            .doc-copy-button:focus-visible {
                 outline: 2px solid #1b64be;
                 outline-offset: 2px;
             }
@@ -225,6 +228,7 @@
                 border-radius: 8px;
                 background: #ffffff;
                 overflow: hidden;
+                position: relative;
             }
             .graph-workspace {
                 position: relative;
@@ -352,7 +356,7 @@
             .network-layout.mode-side #box-document-detail .ui.grid.container {
                 display: grid !important;
                 grid-template-columns: minmax(0, 1fr) !important;
-                grid-template-rows: var(--doc-query-height, 50%) 8px calc(100% - var(--doc-query-height, 50%) - 8px) !important;
+                grid-template-rows: var(--doc-query-height, 45%) 8px calc(100% - var(--doc-query-height, 45%) - 8px) !important;
                 height: 100% !important;
                 margin: 0 !important;
                 gap: 0 !important;
@@ -389,7 +393,18 @@
                 width: 100%;
                 height: 100%;
                 margin: 0;
+                padding: 8px 10px;
                 overflow: auto;
+            }
+            .network-layout.mode-side #box-document-detail .ui.grid.container > .column #template-similar-document {
+                display: flex;
+                flex-direction: column;
+                overflow: hidden;
+            }
+            .network-layout.mode-side .doc-tab-panel {
+                flex: 1 1 auto;
+                min-height: 0;
+                overflow-y: auto;
             }
             .network-layout.mode-full {
                 display: block;
@@ -420,12 +435,86 @@
             .network-layout.mode-side #box-document-detail .ui.grid.container #template-doc-splitter.is-dragging {
                 background: linear-gradient(180deg, #8ea7bc 0%, #6f8ca5 100%);
             }
-            .container-color-control {
-                margin: 0 0 8px 0;
+            .graph-toolbar {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 8px 14px;
+                margin-bottom: 8px;
+                padding: 7px 10px;
+                border: 1px solid #cfdceb;
+                border-radius: 8px;
+                background: #ffffff;
+                color: #243546;
             }
-            .container-color-control > .ui.segment {
+            .graph-toolbar .ui.button {
                 margin: 0;
-                padding: 8px 12px;
+            }
+            .graph-search {
+                display: flex;
+                flex: 1 1 220px;
+                align-items: center;
+                gap: 8px;
+                min-width: 0;
+                max-width: 360px;
+                font-size: 13px;
+            }
+            .graph-search input {
+                flex: 1 1 auto;
+                min-width: 0;
+                height: 34px;
+                padding: 4px 8px;
+                border: 1px solid #8a9aab;
+                border-radius: 6px;
+                font: inherit;
+            }
+            .graph-search-count {
+                flex: 0 0 auto;
+                min-width: 2.6em;
+                font-variant-numeric: tabular-nums;
+            }
+            .view-settings {
+                position: relative;
+                margin-left: auto;
+            }
+            .view-settings summary {
+                display: flex;
+                align-items: center;
+                min-height: 34px;
+                list-style: none;
+            }
+            .view-settings summary::after {
+                content: "";
+                margin-left: 8px;
+                border: 4px solid transparent;
+                border-top-color: currentColor;
+                border-bottom-width: 0;
+            }
+            .view-settings-panel {
+                position: absolute;
+                top: calc(100% + 6px);
+                right: 0;
+                z-index: 30;
+                width: 300px;
+                max-width: calc(100vw - 48px);
+                padding: 12px 14px;
+                border: 1px solid #b9c6d3;
+                border-radius: 8px;
+                background: #ffffff;
+                box-shadow: 0 8px 24px rgba(20, 32, 45, 0.2);
+            }
+            .view-settings-panel .option-group:first-child {
+                margin-top: 0;
+            }
+            .saturation-row {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+            }
+            .saturation-row input {
+                flex: 1 1 auto;
+                min-width: 0;
+                accent-color: #1b64be;
             }
             .circle {
                 cursor: pointer;
@@ -433,10 +522,103 @@
             .circle:hover {
                 stroke-width: 3;
             }
+            /* 類似度の低い順に1から4。太さは拡大率によらず一定にする */
+            .network-viewport line {
+                vector-effect: non-scaling-stroke;
+            }
+            .network-viewport line.edge-level-1 {
+                stroke-width: 0.7px;
+                stroke-opacity: 0.4;
+            }
+            .network-viewport line.edge-level-2 {
+                stroke-width: 0.9px;
+                stroke-opacity: 0.65;
+            }
+            .network-viewport line.edge-level-3 {
+                stroke: #718998;
+                stroke-width: 1.2px;
+                stroke-opacity: 0.75;
+            }
+            .network-viewport line.edge-level-4 {
+                stroke: #546b7a;
+                stroke-width: 1.6px;
+                stroke-opacity: 0.85;
+            }
+            .keyword-label {
+                pointer-events: none;
+            }
+            .keyword-label rect {
+                fill: #ffffff;
+                fill-opacity: 0.92;
+                stroke: var(--category-color);
+                stroke-width: 1.5px;
+            }
+            .keyword-label text {
+                fill: #1f2d3d;
+                font-size: 13px;
+                font-weight: 700;
+                text-anchor: middle;
+                dominant-baseline: central;
+            }
+            .stack-badge {
+                cursor: pointer;
+            }
+            .stack-badge rect {
+                fill: #243546;
+                stroke: #ffffff;
+                stroke-width: 1px;
+            }
+            .stack-badge text {
+                fill: #ffffff;
+                font-size: 10px;
+                font-weight: 700;
+                text-anchor: middle;
+                dominant-baseline: central;
+            }
+            .network-overlay .is-dim {
+                opacity: 0.2;
+            }
+            .graph-note {
+                position: absolute;
+                left: 8px;
+                bottom: 3px;
+                margin: 0;
+                font-size: 11px;
+                line-height: 1.4;
+                color: #556576;
+                pointer-events: none;
+            }
+            .graph-tooltip,
+            .stack-popover {
+                position: absolute;
+                z-index: 10;
+                border: 1px solid #b9c6d3;
+                border-radius: 6px;
+                background: #ffffff;
+                box-shadow: 0 4px 16px rgba(20, 32, 45, 0.22);
+                color: #243546;
+                font-size: 12px;
+            }
+            .graph-tooltip {
+                width: max-content;
+                max-width: min(280px, calc(100% - 16px));
+                padding: 6px 9px;
+                line-height: 1.5;
+                pointer-events: none;
+            }
+            .graph-tooltip-title {
+                font-weight: 700;
+            }
+            .stack-popover {
+                width: min(300px, calc(100% - 16px));
+                max-height: min(260px, calc(100% - 16px));
+                overflow-y: auto;
+            }
             .network-viewport.has-highlight .circle:not(.is-active) {
                 opacity: 0.18;
             }
             .network-viewport.has-highlight line:not(.is-active) {
+                stroke: #90a4ae;
                 stroke-opacity: 0.18;
             }
             .network-viewport.has-highlight line.is-active {
@@ -497,23 +679,24 @@
                 background: var(--category-color);
                 vertical-align: -1px;
             }
-            .neighbor-section {
-                margin: 4px 0 10px 0;
-                border: 1px solid #d3dbe4;
-                border-radius: 6px;
-                background: #fbfdff;
-            }
-            .neighbor-title {
-                padding: 5px 8px;
+            .doc-list-title {
+                margin: 0 0 4px 0;
                 font-size: 13px;
                 font-weight: 700;
                 color: #304355;
             }
-            .neighbor-list {
-                max-height: 102px;
+            .stack-popover .doc-list-title {
+                padding: 6px 8px 0 8px;
+            }
+            .doc-list-note {
+                margin: 0 0 6px 0;
+                font-size: 12px;
+                line-height: 1.5;
+                color: #556576;
+            }
+            .doc-list {
                 margin: 0;
                 padding: 0;
-                overflow-y: auto;
                 list-style: none;
                 border-top: 1px solid #d3dbe4;
             }
@@ -533,6 +716,17 @@
             }
             .neighbor-item:hover {
                 background: #eef3f8;
+            }
+            .neighbor-item[aria-current="true"] {
+                background: #dfe8f1;
+            }
+            .neighbor-rank {
+                flex: 0 0 auto;
+                width: 2.1em;
+                margin-right: 6px;
+                text-align: right;
+                color: #556576;
+                font-variant-numeric: tabular-nums;
             }
             .neighbor-keyword {
                 flex: 0 0 auto;
@@ -564,27 +758,94 @@
             .document-placeholder {
                 color: #556576;
             }
-            .category {
-                font-size: 24px;
-            }
-            .ribbon-setting {
-                cursor: default !important;
-            }
             .doc-panel-header {
                 display: flex;
                 align-items: center;
-                justify-content: space-between;
                 gap: 8px;
-                margin-bottom: 3px;
+                margin-bottom: 6px;
             }
-            .doc-panel-ribbon {
-                max-width: calc(100% - 44px);
+            .doc-panel-title {
+                flex: 1 1 auto;
+                min-width: 0;
+                margin: 0;
+                padding-left: 8px;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+                border-left: 4px solid #db2828;
+                font-size: 13px;
+                font-weight: 700;
+                color: #243546;
+            }
+            .doc-panel-title.is-selected-document {
+                border-left-color: #243546;
+            }
+            .doc-copy-button {
+                flex: 0 0 auto;
+            }
+            .doc-tabs {
+                display: flex;
+                flex: 0 0 auto;
+                margin-bottom: 8px;
+                border-bottom: 1px solid #b9c6d3;
+            }
+            .doc-tab {
+                flex: 1 1 auto;
+                min-height: 32px;
+                padding: 4px 6px;
+                border: none;
+                border-bottom: 3px solid transparent;
+                background: transparent;
+                color: #435564;
+                font: inherit;
+                font-size: 13px;
+                white-space: nowrap;
+                cursor: pointer;
+            }
+            .doc-tab:hover {
+                background: #eef3f8;
+            }
+            .doc-tab[aria-selected="true"] {
+                border-bottom-color: #1b64be;
+                color: #1b4f91;
+                font-weight: 700;
+            }
+            .doc-rank {
+                margin: 0 0 6px 0;
+                font-size: 14px;
+                font-weight: 700;
+            }
+            .contribution-list {
+                display: grid;
+                grid-template-columns: fit-content(8em) minmax(40px, 1fr) auto;
+                align-items: center;
+                gap: 3px 8px;
+                margin: 0 0 4px 0;
+                padding: 0;
+                list-style: none;
+                font-size: 12px;
+            }
+            .contribution-list li {
+                display: contents;
+            }
+            .contribution-word {
                 overflow: hidden;
                 text-overflow: ellipsis;
                 white-space: nowrap;
             }
-            .doc-copy-button {
-                flex: 0 0 auto;
+            .contribution-bar {
+                display: block;
+                height: 10px;
+                min-width: 2px;
+                border-radius: 0 4px 4px 0;
+                background: var(--category-color, #8fa1b1);
+            }
+            .contribution-share {
+                text-align: right;
+                font-variant-numeric: tabular-nums;
+            }
+            .doc-text {
+                margin-top: 10px;
             }
             .debug-panel {
                 margin: 0 !important;
@@ -836,72 +1097,6 @@
             #box-category {
                 margin: 0 auto;
             }
-            .color-control-row {
-                display: flex;
-                align-items: stretch;
-                gap: 12px;
-                flex-wrap: wrap;
-                white-space: nowrap;
-                padding: 0;
-                margin: 0;
-            }
-            .control-block {
-                display: flex;
-                flex-direction: column;
-                gap: 2px;
-                flex: 0 0 auto;
-                min-width: 0;
-            }
-            .control-block-header {
-                font-size: 14px;
-                font-weight: 700;
-                line-height: 1.2;
-                margin: 0;
-            }
-            .control-block-body {
-                display: flex;
-                align-items: center;
-                gap: 8px;
-                flex-wrap: nowrap;
-            }
-            .color-saturation-slider {
-                width: 150px;
-            }
-            .color-saturation-value {
-                min-width: 52px;
-                text-align: right;
-            }
-            .color-reset-button {
-                flex: 0 0 auto;
-            }
-            .control-block-reset {
-                justify-content: stretch;
-            }
-            .control-block-reset .color-reset-button {
-                height: 100%;
-                min-height: 34px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                padding-left: 16px;
-                padding-right: 16px;
-            }
-            .control-block-save {
-                margin-left: auto;
-            }
-            .display-mode-options {
-                display: flex;
-                align-items: center;
-                gap: 12px;
-                flex: 0 0 auto;
-            }
-            .display-mode-options .field {
-                margin: 0;
-            }
-            .color-control-row .control-block + .control-block {
-                border-left: 1px solid #cfd8e1;
-                padding-left: 10px;
-            }
             #box-log .ui.buttons .button + .button {
                 margin-left: 6px;
             }
@@ -921,6 +1116,17 @@
                 }
                 .network-layout.mode-side #box-description-pane {
                     margin-top: 8px;
+                }
+                .graph-toolbar {
+                    position: relative;
+                }
+                .view-settings {
+                    position: static;
+                    margin-left: 0;
+                }
+                .view-settings-panel {
+                    right: auto;
+                    left: 8px;
                 }
                 .quality-metric-grid {
                     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1080,19 +1286,24 @@
             <div class="ui two column doubling stackable grid container">
                 <div id="template-query-column" class="column">
                     <div id="template-query-document" class="ui raised segment">
-                        <a class="ui red ribbon label ribbon-setting">
-                            <!-- Insert query document name -->
-                        </a>
-                        <div class="ui hidden divider"></div>
-                        <p>
-                            <!-- Insert query document context -->
-                        </p>
+                        <p class="doc-text"></p>
                     </div>
                 </div>
                 <div id="template-doc-splitter" aria-label="resize query and similar ratio"></div>
                 <div id="template-similar-column" class="column">
                     <div id="template-similar-document" class="ui segment">
-                        <p class="document-placeholder">グラフのノードをクリックすると、その文書の内容と、つながる文書が表示されます。グラフにフォーカスして矢印キーでも選べます。</p>
+                        <div class="doc-tabs" role="tablist" aria-label="文書の情報">
+                            <button type="button" id="doc-tab-results" class="doc-tab" role="tab" aria-selected="true" aria-controls="doc-panel-results">検索結果</button>
+                            <button type="button" id="doc-tab-text" class="doc-tab" role="tab" aria-selected="false" aria-controls="doc-panel-text" tabindex="-1">選択中の文書</button>
+                            <button type="button" id="doc-tab-neighbors" class="doc-tab" role="tab" aria-selected="false" aria-controls="doc-panel-neighbors" tabindex="-1">つながる文書</button>
+                        </div>
+                        <section id="doc-panel-results" class="doc-tab-panel" role="tabpanel" aria-labelledby="doc-tab-results"></section>
+                        <section id="doc-panel-text" class="doc-tab-panel" role="tabpanel" aria-labelledby="doc-tab-text" hidden>
+                            <p class="document-placeholder">グラフのノードか検索結果の文書を選ぶと、ここに内容が表示されます。</p>
+                        </section>
+                        <section id="doc-panel-neighbors" class="doc-tab-panel" role="tabpanel" aria-labelledby="doc-tab-neighbors" hidden>
+                            <p class="document-placeholder">グラフのノードか検索結果の文書を選ぶと、線でつながる文書がここに表示されます。</p>
+                        </section>
                     </div>
                 </div>
             </div>
@@ -1122,10 +1333,33 @@
             // 画面上のノードの最小半径(px)。縮小表示でも見えるようにする
             const minNodeScreenRadius = 5;
 
+            // 中心の距離がこの値(px)未満のノードは、重なっているものとしてまとめて扱う
+            const stackDistance = 6;
+
+            // グラフの余白を使うために、縦方向に広げる倍率の上限
+            const maxVerticalStretch = 2;
+
+            // 色を割り当てていない分類を凡例で選んだときだけ使う色
+            const temporaryCategoryColor = "#d9480f";
+
+            // グラフ上に説明語を表示する分類の最小ノード数と、説明語の枠の高さ(px)
+            const labelMinimumNodes = 3;
+            const labelHeight = 20;
+
+            // 表示設定。評価の計算と保存するSVGには影響しない
+            let isKeywordLabelVisible = true;
+            let isVerticallyStretched = true;
+
             // 表示中のグラフのエッジと、強調しているノードまたは説明語
             let graphEdges = [];
             let selectedNodeId = null;
             let highlightedKeyword = null;
+            let searchText = "";
+
+            // ノードの重なり。キーは文書のid、値は重なっている文書のidの配列
+            let nodeStacks = new Map();
+            let selectDocTab = () => {};
+            let isDocRatioChangedByUser = false;
 
             // 入力欄の「例」のボタンで読み込む文章。0_query のサンプルと同じ内容
             const sampleQueries = {
@@ -1282,65 +1516,99 @@
             function generateColorControl()
             {
                 const boxColorControl = document.querySelector(boxColorControlId);
-                if (!boxColorControl) return;
-
                 boxColorControl.innerHTML = `
-                    <div class="ui segment">
-                        <div class="color-control-row">
-                            <div class="control-block">
-                                <div class="control-block-header">分類色の鮮やかさ</div>
-                                <div class="control-block-body">
-                                    <input id="category-saturation-slider" class="color-saturation-slider" type="range" min="40" max="200" aria-label="分類色の鮮やかさ" value="${categorySaturationPercent}">
-                                    <span id="category-saturation-value" class="color-saturation-value">${categorySaturationPercent}%</span>
-                                </div>
-                            </div>
-                            <div class="control-block">
-                                <div class="control-block-header">表示方法</div>
-                                <div class="control-block-body display-mode-options">
-                                    <div class="field">
-                                        <div class="ui radio checkbox checked">
-                                            <input id="display-selector-1" type="radio" name="display-mode" value="side" ${graphDisplayMode === "side" ? "checked" : ""} tabindex="0" class="hidden">
-                                            <label for="display-selector-1">右横に説明表示</label>
-                                        </div>
-                                    </div>
-                                    <div class="field">
-                                        <div class="ui radio checkbox">
-                                            <input id="display-selector-2" type="radio" name="display-mode" value="full" ${graphDisplayMode === "full" ? "checked" : ""} tabindex="0" class="hidden">
-                                            <label for="display-selector-2">画面横幅いっぱい</label>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="control-block">
-                                <div class="control-block-header">拡大・縮小</div>
-                                <div class="view-buttons">
-                                    <button type="button" id="zoom-out" class="ui button" aria-label="縮小">−</button>
-                                    <span id="view-zoom" class="view-zoom"></span>
-                                    <button type="button" id="zoom-in" class="ui button" aria-label="拡大">＋</button>
-                                    <button type="button" id="reset-network-view" class="ui button">全体表示</button>
-                                </div>
-                            </div>
-                            <div class="control-block control-block-reset control-block-save">
-                                <button id="save-svg-view" class="ui primary button color-reset-button">グラフをSVG保存</button>
-                            </div>
+                    <div class="graph-toolbar">
+                        <div class="graph-search">
+                            <input type="search" id="graph-search" placeholder="検索結果の本文を検索" aria-label="検索結果の本文を検索" autocomplete="off">
+                            <span id="graph-search-count" class="graph-search-count" role="status"></span>
                         </div>
+                        <div class="view-buttons">
+                            <button type="button" id="zoom-out" class="ui button" aria-label="縮小">−</button>
+                            <span id="view-zoom" class="view-zoom"></span>
+                            <button type="button" id="zoom-in" class="ui button" aria-label="拡大">＋</button>
+                            <button type="button" id="reset-network-view" class="ui button">全体表示</button>
+                        </div>
+                        <details id="view-settings" class="view-settings">
+                            <summary class="sub-button">表示設定</summary>
+                            <div class="view-settings-panel">
+                                <fieldset class="option-group">
+                                    <legend class="form-heading">文書の表示位置</legend>
+                                    <label class="option-item"><input type="radio" name="display-mode" value="side" ${graphDisplayMode === "side" ? "checked" : ""}>右横に説明表示</label>
+                                    <label class="option-item"><input type="radio" name="display-mode" value="full" ${graphDisplayMode === "full" ? "checked" : ""}>画面横幅いっぱい</label>
+                                </fieldset>
+                                <fieldset class="option-group">
+                                    <legend class="form-heading">グラフ</legend>
+                                    <label class="option-item"><input type="checkbox" id="toggle-keyword-labels" ${isKeywordLabelVisible ? "checked" : ""}>説明語を表示</label>
+                                    <label class="option-item"><input type="checkbox" id="toggle-vertical-stretch" ${isVerticallyStretched ? "checked" : ""}>余白に合わせて縦に広げる</label>
+                                    <p class="option-note">評価の値と保存するSVGは、広げる前の配置のままです。</p>
+                                </fieldset>
+                                <fieldset class="option-group">
+                                    <legend class="form-heading">分類色の鮮やかさ</legend>
+                                    <div class="saturation-row">
+                                        <input id="category-saturation-slider" type="range" min="40" max="200" aria-label="分類色の鮮やかさ" value="${categorySaturationPercent}">
+                                        <span id="category-saturation-value">${categorySaturationPercent}%</span>
+                                    </div>
+                                    <p class="option-note">100%から変えると、色どうしを見分けにくくなることがあります。</p>
+                                </fieldset>
+                            </div>
+                        </details>
+                        <button type="button" id="save-svg-view" class="ui primary button">グラフをSVG保存</button>
                     </div>
                 `;
 
-                const slider = boxColorControl.querySelector("#category-saturation-slider");
-                const valueLabel = boxColorControl.querySelector("#category-saturation-value");
-                const saveSvgButton = boxColorControl.querySelector("#save-svg-view");
+                const find = (selector) => boxColorControl.querySelector(selector);
+                const slider = find("#category-saturation-slider");
                 slider.addEventListener("input", () => {
                     categorySaturationPercent = Number(slider.value);
-                    valueLabel.textContent = `${categorySaturationPercent}%`;
+                    find("#category-saturation-value").textContent = `${categorySaturationPercent}%`;
                     applyCategorySaturation();
+                    updateGraphHighlight();
+                });
+                find("#toggle-keyword-labels").addEventListener("change", (event) => {
+                    isKeywordLabelVisible = event.target.checked;
+                    updateGraphOverlay();
+                });
+                find("#toggle-vertical-stretch").addEventListener("change", (event) => {
+                    isVerticallyStretched = event.target.checked;
+                    panZoom?.fit();
+                });
+                find("#graph-search").addEventListener("input", (event) => applySearch(event.target.value));
+                find("#view-settings").addEventListener("keydown", (event) => {
+                    if (event.key !== "Escape") return;
+                    find("#view-settings").open = false;
+                    find("#view-settings summary").focus();
                 });
                 bindDisplayModeSelector();
-                boxColorControl.querySelector("#zoom-in").addEventListener("click", () => panZoom?.zoomBy(1.25));
-                boxColorControl.querySelector("#zoom-out").addEventListener("click", () => panZoom?.zoomBy(0.8));
-                boxColorControl.querySelector("#reset-network-view").addEventListener("click", () => panZoom?.fit());
-                saveSvgButton.addEventListener("click", saveCurrentSvg);
+                find("#zoom-in").addEventListener("click", () => panZoom?.zoomBy(1.25));
+                find("#zoom-out").addEventListener("click", () => panZoom?.zoomBy(0.8));
+                find("#reset-network-view").addEventListener("click", () => panZoom?.fit());
+                find("#save-svg-view").addEventListener("click", saveCurrentSvg);
                 updateViewCoordsText();
+            }
+
+            /* 検索欄の文字を含む文書を強調し、検索結果の一覧も絞り込む関数 */
+            function applySearch(text)
+            {
+                searchText = normalizeForSearch(text.trim());
+                selectedNodeId = null;
+                highlightedKeyword = null;
+                document.querySelector("#graph-search-count").textContent =
+                    searchText ? `${getSearchMatches().length}件` : "";
+                renderResultList();
+                if (searchText) selectDocTab("results");
+                updateGraphHighlight();
+            }
+
+            /* 全角・半角と大文字・小文字の違いを無視して比べるための変換 */
+            function normalizeForSearch(text)
+            {
+                return text.normalize("NFKC").toLowerCase();
+            }
+
+            /* 検索欄の文字を含む文書を返す関数。クエリ文書は除く */
+            function getSearchMatches()
+            {
+                return documents.filter((doc) => !doc.isQuery && doc.searchable.includes(searchText));
             }
 
             function updateViewCoordsText()
@@ -1375,9 +1643,22 @@
                 exportSvg.setAttribute("viewBox", `${viewBoxX} ${viewBoxY} ${exportWidth} ${exportHeight}`);
                 const clonedViewport = viewportGroup.cloneNode(true);
                 clonedViewport.removeAttribute("transform");
-                // 画面用の拡大や強調は保存せず、評価の計算と同じ半径で出力する
+                // 画面用の拡大・強調・縦の引き伸ばしは保存せず、評価の計算と同じ半径と座標で出力する
                 clonedViewport.querySelectorAll("circle").forEach((circle) => {
+                    const doc = findDocument(Number(circle.getAttribute("data-node-id")));
+                    const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+                    title.textContent = `${doc.keyword} ${doc.id} ${doc.name} ${doc.plain}`;
+                    circle.appendChild(title);
                     circle.setAttribute("r", circle.getAttribute("data-base-r"));
+                    circle.setAttribute("cy", circle.getAttribute("data-base-cy"));
+                    circle.removeAttribute("data-base-cy");
+                    circle.removeAttribute("style");
+                });
+                clonedViewport.querySelectorAll("line").forEach((line) => {
+                    ["y1", "y2"].forEach((name) => {
+                        line.setAttribute(name, line.getAttribute(`data-base-${name}`));
+                        line.removeAttribute(`data-base-${name}`);
+                    });
                 });
                 [clonedViewport, ...clonedViewport.querySelectorAll("[class]")].forEach((el) => el.removeAttribute("class"));
                 exportSvg.appendChild(clonedViewport);
@@ -1579,6 +1860,7 @@
                 }
             }
 
+            /* 縦に広げる前の座標で、グラフ全体の範囲を返す関数 */
             function getGraphBounds(viewportGroup)
             {
                 let minX = Number.POSITIVE_INFINITY;
@@ -1595,12 +1877,12 @@
                 };
 
                 viewportGroup.querySelectorAll("line").forEach((line) => {
-                    includePoint(Number(line.getAttribute("x1")), Number(line.getAttribute("y1")));
-                    includePoint(Number(line.getAttribute("x2")), Number(line.getAttribute("y2")));
+                    includePoint(Number(line.getAttribute("x1")), Number(line.getAttribute("data-base-y1")));
+                    includePoint(Number(line.getAttribute("x2")), Number(line.getAttribute("data-base-y2")));
                 });
                 viewportGroup.querySelectorAll("circle").forEach((circle) => {
                     const cx = Number(circle.getAttribute("cx"));
-                    const cy = Number(circle.getAttribute("cy"));
+                    const cy = Number(circle.getAttribute("data-base-cy"));
                     const r = Number(circle.getAttribute("data-base-r")) || 0;
                     includePoint(cx - r, cy - r);
                     includePoint(cx + r, cy + r);
@@ -1737,6 +2019,7 @@
                 };
                 const onMouseMove = (event) => {
                     if (!dragging) return;
+                    isDocRatioChangedByUser = true;
                     const rect = grid.getBoundingClientRect();
                     const minPane = 90;
                     const splitterHeight = 8;
@@ -2121,20 +2404,15 @@
                 graphEdges = knnDatas.edges;
                 selectedNodeId = null;
                 highlightedKeyword = null;
+                searchText = "";
+                document.querySelector("#graph-search").value = "";
+                document.querySelector("#graph-search-count").textContent = "";
                 generateCategories(knnDatas.nodes); // ノードの要素にカテゴリー情報が存在する
                 fitGraphHeight();
                 generateEdges(knnDatas.edges);
                 generateNodes(knnDatas.nodes);
                 applyCategorySaturation();
                 setGraphWorkspaceLocked(false);
-            }
-
-            /* クエリ文書の内容を DOM に挿入するメソッド */
-            function htmlToPlainText(html)
-            {
-                const temp = document.createElement("div");
-                temp.innerHTML = html || "";
-                return temp.textContent || temp.innerText || "";
             }
 
             async function copyTextToClipboard(text)
@@ -2159,147 +2437,198 @@
                 }
             }
 
-            function setDocumentPanelHeader(panelEl, prefixLabel, fileName, copyText, ribbonClassName)
+            function createDocumentPanelHeader(label, doc)
             {
-                const oldRibbon = panelEl.querySelector("a");
-                if (oldRibbon) oldRibbon.remove();
-                const oldDivider = panelEl.querySelector(".ui.hidden.divider");
-                if (oldDivider) oldDivider.remove();
-
                 const header = document.createElement("div");
                 header.className = "doc-panel-header";
 
-                const title = document.createElement("a");
-                title.className = `ui ribbon label ribbon-setting doc-panel-ribbon ${ribbonClassName || ""}`.trim();
-                title.textContent = `${prefixLabel}：${fileName}`;
+                const title = createTextElement("h3", "doc-panel-title", `${label}：${doc.name}`);
+                title.classList.toggle("is-selected-document", !doc.isQuery);
+                title.title = doc.name;
 
                 const copyButton = document.createElement("button");
                 copyButton.className = "ui icon button mini doc-copy-button";
                 copyButton.type = "button";
-                copyButton.title = "コピー";
+                copyButton.title = "本文をコピー";
+                copyButton.setAttribute("aria-label", "本文をコピー");
                 copyButton.innerHTML = '<i class="copy outline icon"></i>';
                 copyButton.addEventListener("click", async () => {
-                    const ok = await copyTextToClipboard(copyText);
+                    const ok = await copyTextToClipboard(doc.plain);
                     if (!ok) alert("コピーに失敗しました。");
                 });
 
-                header.appendChild(title);
-                header.appendChild(copyButton);
-                panelEl.insertBefore(header, panelEl.firstChild);
+                header.append(title, copyButton);
+                return header;
             }
 
-            const generateQueryDocumentDetail = (docFileName, docText) =>
+            function createTextElement(tagName, className, text)
             {
-                // ブロック id
-                const templateQueryColumnId   = "#template-query-column";
-                const templateQueryDocumentId = "#template-query-document";
+                const element = document.createElement(tagName);
+                element.className = className;
+                element.textContent = text;
+                return element;
+            }
 
-                // タイトルと内容を挿入するテンプレートを参照
-                const templateDocumentDetail = document.querySelector(templateDocumentDetailId);
-                const templateQueryDocument  = templateDocumentDetail.content.querySelector(templateQueryDocumentId);
-                
-                // 複製を生成
-                const cloneDocumentDetail = document.importNode(templateDocumentDetail.content, true);
-                const cloneQueryDocument  = document.importNode(templateQueryDocument, true);
+            function findDocument(docId)
+            {
+                return documents.find((doc) => doc.id === docId);
+            }
 
-                // 文書内容を設定
-                setDocumentPanelHeader(cloneQueryDocument, "クエリ文書", docFileName, htmlToPlainText(docText), "red");
-                cloneQueryDocument.querySelector("p").innerHTML = docText;
-                cloneDocumentDetail.querySelector(templateQueryColumnId).innerHTML = '';
-                cloneDocumentDetail.querySelector(templateQueryColumnId).appendChild(cloneQueryDocument);
-
-                // ボックスに挿入
+            /* クエリ文書と検索結果を表示する関数 */
+            function generateDocumentDetail()
+            {
                 const boxDocumentDetail = document.querySelector(boxDocumentDetailId);
-                boxDocumentDetail.innerHTML = '';
-                boxDocumentDetail.appendChild(cloneDocumentDetail);
+                const template = document.querySelector(templateDocumentDetailId);
+                boxDocumentDetail.replaceChildren(document.importNode(template.content, true));
+
+                const queryDoc = documents.find((doc) => doc.isQuery);
+                const queryPanel = boxDocumentDetail.querySelector("#template-query-document");
+                queryPanel.prepend(createDocumentPanelHeader("クエリ文書", queryDoc));
+                queryPanel.querySelector(".doc-text").innerHTML = queryDoc.text;
+
+                const selectTab = bindTabs([...boxDocumentDetail.querySelectorAll(".doc-tab")]);
+                selectDocTab = (name) => selectTab(document.querySelector(`#doc-tab-${name}`));
+                renderResultList();
+                isDocRatioChangedByUser = false;
                 setupDocRatioSplitter();
             }
 
-            /* つながる文書の一覧を作る関数。クリックすると、その文書を選択する */
-            function createNeighborSection(docId)
+            /* 文書の一覧を作る関数。クリックすると、その文書を選択する */
+            function createDocumentList(items)
             {
-                const neighbors = getNeighbors(docId);
-                const section = document.createElement("div");
-                section.className = "neighbor-section";
-                const title = document.createElement("div");
-                title.className = "neighbor-title";
-                title.textContent = `つながる文書 ${neighbors.length}件（類似度順）`;
-                title.title = "類似度は、クエリ文書との似かたがどれだけ近いかを表します。1に近いほど近くなります。";
                 const list = document.createElement("ul");
-                list.className = "neighbor-list";
-
-                neighbors.forEach((neighbor) => {
-                    const doc = documents.find((candidate) => candidate.id === neighbor.id);
-                    if (!doc) return;
+                list.className = "doc-list";
+                items.forEach(({ doc, similarity, showRank, snippet }) => {
                     const button = document.createElement("button");
                     button.type = "button";
                     button.className = "neighbor-item";
                     button.title = doc.name;
+                    button.dataset.docId = doc.id;
 
                     const dot = document.createElement("span");
                     dot.className = "legend-dot";
                     dot.setAttribute("data-base-color", doc.color);
                     dot.style.setProperty("--category-color", toSaturatedColor(doc.color, categorySaturationPercent));
-                    button.appendChild(dot);
-
-                    const addText = (className, text) => {
-                        const span = document.createElement("span");
-                        span.className = className;
-                        span.textContent = text;
-                        button.appendChild(span);
-                    };
-                    addText("neighbor-keyword", doc.isQuery ? "クエリ文書" : doc.keyword);
-                    addText("neighbor-text", doc.plain.trim().slice(0, 60));
-                    addText("neighbor-similarity", neighbor.similarity.toFixed(3));
+                    if (showRank) button.append(createTextElement("span", "neighbor-rank", doc.rank || ""));
+                    button.append(
+                        dot,
+                        createTextElement("span", "neighbor-keyword", doc.isQuery ? "クエリ文書" : doc.keyword),
+                        createTextElement("span", "neighbor-text", snippet || doc.plain.trim().slice(0, 60)),
+                        createTextElement("span", "neighbor-similarity", similarity.toFixed(3))
+                    );
                     button.addEventListener("click", () => {
-                        selectNode(neighbor.id);
-                        // 一覧が作り直されるため、キーボード操作を続けられるように移す
-                        document.querySelector(`${boxDocumentDetailId} .neighbor-item`)?.focus();
+                        closeStackPopover();
+                        selectNode(doc.id);
+                        // 一覧が作り直されても、キーボード操作を続けられるように移す
+                        selectDocTab("text");
+                        document.querySelector("#doc-tab-text").focus({ preventScroll: true });
                     });
 
                     const item = document.createElement("li");
                     item.appendChild(button);
                     list.appendChild(item);
                 });
-
-                section.append(title, list);
-                return section;
+                return list;
             }
 
-            /* 類似文書の内容を DOM に挿入するメソッド */
-            const generateSimilarDocumentDetail = (docId) =>
+            /* 検索結果を、クエリ文書との類似度の順位で並べる関数 */
+            function renderResultList()
             {
-                // ブロック id
-                const templateSimilarColumnId   = "#template-similar-column";
-                const templateSimilarDocumentId = "#template-similar-document";
-
-                // タイトルと内容を挿入するテンプレートを参照
-                const templateDocumentDetail  = document.querySelector(templateDocumentDetailId).content.cloneNode(true);
-                const templateSimilarDocument = templateDocumentDetail.querySelector(templateSimilarDocumentId);
-                
-                // 複製を生成
-                const cloneSimilarDocument = document.importNode(templateSimilarDocument, true);
-
-                // 文書データを取得
-                const targetDoc = documents.find((doc) => doc.id === docId);
-
-                // 文書内容を設定
-                const docText = cloneSimilarDocument.querySelector("p");
-                docText.className = "";
-                docText.innerHTML = targetDoc.text;
-                setDocumentPanelHeader(
-                    cloneSimilarDocument,
-                    targetDoc.isQuery ? "表示中のクエリ文書" : "表示中の類似文書",
-                    targetDoc.name,
-                    targetDoc.plain,
-                    "orange"
+                const panel = document.querySelector("#doc-panel-results");
+                if (!panel) return;
+                const matches = getSearchMatches();
+                // 検索した文字が一覧でも見えるように、その少し前から表示する
+                const getSnippet = (doc) => {
+                    if (!searchText) return null;
+                    const index = doc.searchable.indexOf(searchText);
+                    if (index <= 10 || doc.searchable.length !== doc.plain.length) return null;
+                    return `…${doc.plain.slice(index - 4, index + 50)}`;
+                };
+                panel.replaceChildren(
+                    createTextElement("p", "doc-list-title", searchText
+                        ? `検索欄の文字を含む文書 ${matches.length}件`
+                        : `${matches.length}件（クエリ文書との類似度順）`),
+                    createTextElement("p", "doc-list-note", "グラフのノードか、下の文書を選ぶと内容を表示します。グラフでは矢印キーでも選べます。"),
+                    createDocumentList(matches.map((doc) => ({
+                        doc, similarity: doc.querySimilarity, showRank: true, snippet: getSnippet(doc)
+                    })))
                 );
-                docText.before(createNeighborSection(docId));
+                panel.scrollTop = 0;
+            }
 
-                // ボックスに挿入
-                const boxDocumentDetail = document.querySelector(boxDocumentDetailId);
-                boxDocumentDetail.querySelector(templateSimilarColumnId).innerHTML = '';
-                boxDocumentDetail.querySelector(templateSimilarColumnId).appendChild(cloneSimilarDocument);
+            /* 類似度への貢献が大きい単語を棒グラフで表示する関数 */
+            function createContributionSection(doc)
+            {
+                const colorByKeyword = new Map(categories.map((category) => [category.keyword, category.color]));
+                const list = document.createElement("ul");
+                list.className = "contribution-list";
+                // 0.0%と表示される単語は理由にならないため、「ほかの単語」に含める
+                const contributions = doc.contributions.filter(({ share }) => share >= 0.0005);
+                const largest = contributions[0].share;
+                contributions.forEach(({ word, share }) => {
+                    const bar = document.createElement("span");
+                    bar.className = "contribution-bar";
+                    bar.style.width = `${(share / largest) * 100}%`;
+                    const color = colorByKeyword.get(word);
+                    if (color && color !== otherCategoryColor) {
+                        bar.setAttribute("data-base-color", color);
+                        bar.style.setProperty("--category-color", toSaturatedColor(color, categorySaturationPercent));
+                    }
+                    const track = document.createElement("span");
+                    track.appendChild(bar);
+                    const wordLabel = createTextElement("span", "contribution-word", word);
+                    wordLabel.title = word;
+                    const item = document.createElement("li");
+                    item.append(wordLabel, track, createTextElement("span", "contribution-share", `${(share * 100).toFixed(1)}%`));
+                    list.appendChild(item);
+                });
+
+                const rest = 1 - contributions.reduce((sum, { share }) => sum + share, 0);
+                const restText = rest >= 0.0005 ? `（ほかの単語は合計${(rest * 100).toFixed(1)}%）` : "";
+                const fragment = document.createDocumentFragment();
+                fragment.append(
+                    createTextElement("p", "doc-list-title", doc.isQuery ? "クエリ文書で重みの大きい単語" : "似ている理由になった単語"),
+                    list,
+                    createTextElement("p", "doc-list-note",
+                        `${doc.isQuery ? "重みの2乗の合計に占める割合" : "クエリ文書との類似度に占める割合"}${restText}`)
+                );
+                return fragment;
+            }
+
+            /* 選択した文書の内容と、つながる文書を表示する関数 */
+            function renderSelectedDocument(doc)
+            {
+                const text = document.createElement("p");
+                text.className = "doc-text";
+                text.innerHTML = doc.text;
+                const textPanel = document.querySelector("#doc-panel-text");
+                textPanel.replaceChildren(
+                    createDocumentPanelHeader(doc.isQuery ? "クエリ文書" : "選択中", doc),
+                    createTextElement("p", "doc-rank", doc.isQuery
+                        ? "クエリ文書自身です"
+                        : `${doc.rank}位 ・ クエリ文書との類似度 ${doc.querySimilarity.toFixed(3)}`),
+                    createContributionSection(doc),
+                    text
+                );
+                textPanel.scrollTop = 0;
+
+                const neighbors = getNeighbors(doc.id);
+                const neighborPanel = document.querySelector("#doc-panel-neighbors");
+                neighborPanel.replaceChildren(
+                    createTextElement("p", "doc-list-title", `選択中の文書につながる文書 ${neighbors.length}件`),
+                    createTextElement("p", "doc-list-note", "数字は類似貢献度の近さです。1に近いほど、同じ単語を理由にクエリ文書と似ています。"),
+                    createDocumentList(neighbors.map((neighbor) => ({
+                        doc: findDocument(neighbor.id), similarity: neighbor.similarity
+                    })))
+                );
+                neighborPanel.scrollTop = 0;
+                document.querySelector("#doc-tab-neighbors").textContent = `つながる文書 ${neighbors.length}`;
+
+                // 選択した文書を読みやすいように下の欄を広げる。境界線で変更した比率は維持する
+                if (!isDocRatioChangedByUser) {
+                    document.querySelector(`${boxDocumentDetailId} .ui.grid.container`)
+                        .style.setProperty("--doc-query-height", "27%");
+                }
             }
 
             /* 文書内容に出現する説明語を配色する関数 */
@@ -2368,6 +2697,13 @@
                 viewportGroup.classList.add("network-viewport");
                 cloneSVG.appendChild(viewportGroup);
 
+                // 類似度は1に近い値に集中するため、値ではなく順位で4段階に分ける。同じ値は同じ段階にする
+                const sortedSimilarities = attributesEdges.map((edge) => edge.similarity).sort((a, b) => a - b);
+                const getEdgeLevel = (similarity) => {
+                    const lower = sortedSimilarities.findIndex((value) => value >= similarity);
+                    return Math.floor((lower / sortedSimilarities.length) * 4) + 1;
+                };
+
                 // エッジを追加するメソッド
                 const addEdge = (attributeEdge) =>
                 {
@@ -2377,6 +2713,9 @@
                     edge.setAttribute("y1", attributeEdge.y1);
                     edge.setAttribute("x2", attributeEdge.x2);
                     edge.setAttribute("y2", attributeEdge.y2);
+                    edge.setAttribute("data-base-y1", attributeEdge.y1);
+                    edge.setAttribute("data-base-y2", attributeEdge.y2);
+                    edge.classList.add(`edge-level-${getEdgeLevel(attributeEdge.similarity)}`);
                     edge.setAttribute("data-source-id", attributeEdge.sourceId);
                     edge.setAttribute("data-target-id", attributeEdge.targetId);
                     edge.setAttribute("stroke", "#90a4ae");
@@ -2415,7 +2754,6 @@
                     const docId      = attributeNode.id;
                     const docText    = attributeNode.title;
                     const docColor   = colorByKeyword.get(docKeyword);
-                    const docTitle   = `${docKeyword} ${docId} ${docName}`;
 
                     // 文書データに追加
                     documents.push({
@@ -2424,7 +2762,11 @@
                         keyword : docKeyword,
                         color   : docColor,
                         isQuery : docId === queryId,
+                        rank    : attributeNode.rank,
+                        querySimilarity: attributeNode.querySimilarity,
+                        contributions: attributeNode.contributions,
                         plain   : docText,
+                        searchable: normalizeForSearch(docText),
                         text    : highlightWord(docText, categories)
                     });
 
@@ -2433,6 +2775,7 @@
                     circle.setAttribute("cx", attributeNode.cx);
                     circle.setAttribute("cy", attributeNode.cy);
                     circle.setAttribute("r", attributeNode.r);
+                    circle.setAttribute("data-base-cy", attributeNode.cy);
                     circle.setAttribute("data-base-r", attributeNode.r);
                     circle.setAttribute("data-node-id", docId);
                     circle.setAttribute("stroke", docId === queryId ? "#db2828" : "#243546");
@@ -2440,32 +2783,297 @@
                     circle.setAttribute("vector-effect", "non-scaling-stroke");
                     circle.setAttribute("data-base-color", docColor);
                     circle.setAttribute("fill", toSaturatedColor(docColor, categorySaturationPercent));
-                    circle.addEventListener("click", () => selectNode(docId));
+                    circle.addEventListener("click", () => activateNode(docId));
                     circle.classList.add("circle");
-
-                    // <title> タグを作成してツールチップ用のテキストを設定
-                    const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
-                    title.textContent = `${docTitle} ${docText}`;
-
-                    // <circle> の子要素に <title> を挿入
-                    circle.appendChild(title);
 
                     // ボックスの子要素に <circle> を追加
                     viewportGroup.appendChild(circle);
                 };
-
-                // 文書詳細画面にクエリ文書を追加
-                generateQueryDocumentDetail(
-                    attributeNodes[0].fileName,
-                    highlightWord(attributeNodes[0].title, categories)
-                );
 
                 // ボックスにノードを追加
                 attributeNodes.forEach(attributeNode => {
                     addNode(attributeNode);
                 });
 
+                generateDocumentDetail();
+                boxNetwork.append(createTextElement("p", "graph-note", ""));
                 setupPanZoom(boxNetwork, boxSVG, viewportGroup);
+                setupTooltip(boxNetwork, boxSVG);
+            }
+
+            /* ノードの縦の位置を、指定した倍率で広げる関数 */
+            function applyVerticalStretch(viewportGroup, factor)
+            {
+                viewportGroup.querySelectorAll("circle").forEach((circle) => {
+                    circle.setAttribute("cy", Number(circle.getAttribute("data-base-cy")) * factor);
+                });
+                viewportGroup.querySelectorAll("line").forEach((line) => {
+                    line.setAttribute("y1", Number(line.getAttribute("data-base-y1")) * factor);
+                    line.setAttribute("y2", Number(line.getAttribute("data-base-y2")) * factor);
+                });
+            }
+
+            /* 拡大率だけをかけた、画面上のノードの位置と半径を返す関数 */
+            function getScreenNodes(viewportGroup)
+            {
+                const scale = viewCoordsState.scale;
+                return [...viewportGroup.querySelectorAll("circle")].map((circle) => ({
+                    doc: findDocument(Number(circle.getAttribute("data-node-id"))),
+                    x: Number(circle.getAttribute("cx")) * scale,
+                    y: Number(circle.getAttribute("cy")) * scale,
+                    r: Number(circle.getAttribute("r")) * scale
+                }));
+            }
+
+            /* 見分けられないほど近いノードをまとめる関数。順位の高い順に並べる */
+            function findNodeStacks(nodes)
+            {
+                // 条件を満たすノードを1組でも含むグループどうしを、1つにまとめる
+                const merge = (groups, isClose) => groups.reduce((merged, group) => {
+                    const close = merged.filter((other) => other.some((a) => group.some((b) => isClose(a, b))));
+                    return [...merged.filter((other) => !close.includes(other)), [...close.flat(), ...group]];
+                }, []);
+                const stacks = merge(nodes.map((node) => [node]), (a, b) => Math.hypot(a.x - b.x, a.y - b.y) < stackDistance)
+                    .filter((stack) => stack.length > 1);
+                // 件数の表示どうしが重なる場合も、1つにまとめる
+                return merge(stacks, (a, b) => Math.abs(a.x - b.x) < 20 && Math.abs(a.y - b.y) < 16)
+                    .map((stack) => stack.sort((a, b) => a.doc.rank - b.doc.rank));
+            }
+
+            /* 説明語を、その分類のノードの近くで、ほかのノードや説明語と重なりにくい位置に置く関数 */
+            function placeKeywordLabels(nodes)
+            {
+                const context = document.createElement("canvas").getContext("2d");
+                context.font = `700 13px ${getComputedStyle(document.body).fontFamily}`;
+                const xs = nodes.map((node) => node.x);
+                const ys = nodes.map((node) => node.y);
+                const bounds = {
+                    left: Math.min(...xs) - 16,
+                    right: Math.max(...xs) + 16,
+                    top: Math.min(...ys) - 18,
+                    bottom: Math.max(...ys) + 18
+                };
+                // 凡例で選んだ説明語は、件数が少なくても必ず表示する
+                const highlighted = categories.find((category) => category.keyword === highlightedKeyword);
+                const targets = categories.filter((category) =>
+                    category !== highlighted && category.total >= labelMinimumNodes && isKeywordLabelVisible);
+                if (highlighted) targets.unshift(highlighted);
+
+                const labels = [];
+                targets.forEach((category) => {
+                    const members = nodes.filter((node) => node.doc.keyword === category.keyword);
+                    // 離れた場所にも同じ分類があるため、平均ではなく最も密集した場所のノードを基準にする
+                    const getSpread = (node) => members.reduce(
+                        (sum, other) => sum + Math.min(120, Math.hypot(node.x - other.x, node.y - other.y)), 0);
+                    const anchor = members
+                        .map((node) => ({ node, spread: getSpread(node) }))
+                        .reduce((best, item) => item.spread < best.spread ? item : best).node;
+                    const width = Math.ceil(context.measureText(category.keyword).width) + 14;
+                    const halfWidth = width / 2;
+                    const halfHeight = labelHeight / 2;
+
+                    let best = null;
+                    for (let distance = 0; distance <= 110; distance += 10) {
+                        const steps = distance === 0 ? 1 : 16;
+                        for (let step = 0; step < steps; step += 1) {
+                            const cos = Math.cos((step / steps) * Math.PI * 2);
+                            const sin = Math.sin((step / steps) * Math.PI * 2);
+                            const x = anchor.x + cos * (distance === 0 ? 0 : distance + halfWidth * Math.abs(cos));
+                            const y = anchor.y + sin * distance;
+                            if (x - halfWidth < bounds.left || x + halfWidth > bounds.right) continue;
+                            if (y - halfHeight < bounds.top || y + halfHeight > bounds.bottom) continue;
+                            const isOverlapping = labels.some((label) =>
+                                Math.abs(label.x - x) < (label.width + width) / 2 + 3 && Math.abs(label.y - y) < labelHeight + 3);
+                            if (isOverlapping) continue;
+
+                            let cost = distance * 0.5;
+                            let nearest = null;
+                            let nearestGap = Infinity;
+                            nodes.forEach((node) => {
+                                const dx = Math.max(0, Math.abs(node.x - x) - halfWidth);
+                                const dy = Math.max(0, Math.abs(node.y - y) - halfHeight);
+                                const gap = Math.hypot(dx, dy);
+                                if (gap < node.r) cost += node.doc.isQuery ? 80 : node.doc.keyword === category.keyword ? 20 : 30;
+                                if (gap < nearestGap) {
+                                    nearestGap = gap;
+                                    nearest = node;
+                                }
+                            });
+                            if (nearest.doc.keyword !== category.keyword) cost += 30;
+                            if (!best || cost < best.cost) best = { x, y, width, category, cost };
+                        }
+                    }
+                    if (best && (best.cost < 110 || category === highlighted)) labels.push(best);
+                });
+                return labels;
+            }
+
+            /* 説明語と重なりの件数を、グラフの上に描き直す関数 */
+            function updateGraphOverlay()
+            {
+                const viewportGroup = document.querySelector(`${boxNetworkId} g.network-viewport`);
+                if (!viewportGroup) return;
+                const svgNamespace = "http://www.w3.org/2000/svg";
+                let overlay = viewportGroup.parentNode.querySelector("g.network-overlay");
+                if (!overlay) {
+                    overlay = document.createElementNS(svgNamespace, "g");
+                    overlay.classList.add("network-overlay");
+                    overlay.setAttribute("aria-hidden", "true");
+                    viewportGroup.after(overlay);
+                }
+                overlay.replaceChildren();
+
+                const scale = viewCoordsState.scale;
+                const activeIds = getActiveIds();
+                const nodes = getScreenNodes(viewportGroup);
+                // 中心を原点とする枠と文字を追加する。位置は positionGraphOverlay で決める
+                const addBox = (className, { x, y, offsetX = 0, offsetY = 0, width, height, radius, text, isDim }) => {
+                    const group = document.createElementNS(svgNamespace, "g");
+                    group.classList.add(className);
+                    group.classList.toggle("is-dim", isDim);
+                    Object.assign(group.dataset, { x: x / scale, y: y / scale, offsetX, offsetY });
+                    const rect = document.createElementNS(svgNamespace, "rect");
+                    Object.entries({ x: -width / 2, y: -height / 2, width, height, rx: radius })
+                        .forEach(([name, value]) => rect.setAttribute(name, value));
+                    const label = document.createElementNS(svgNamespace, "text");
+                    label.textContent = text;
+                    group.append(rect, label);
+                    overlay.appendChild(group);
+                    return group;
+                };
+
+                placeKeywordLabels(nodes).forEach(({ x, y, width, category }) => {
+                    const group = addBox("keyword-label", {
+                        x, y, width, height: labelHeight, radius: 4, text: category.keyword,
+                        isDim: activeIds !== null
+                            && !nodes.some((node) => node.doc.keyword === category.keyword && activeIds.has(node.doc.id))
+                    });
+                    const color = getDisplayColor(category.keyword, category.color);
+                    group.style.setProperty("--category-color", toSaturatedColor(color, categorySaturationPercent));
+                });
+
+                nodeStacks = new Map();
+                findNodeStacks(nodes).forEach((stack) => {
+                    const ids = stack.map((node) => node.doc.id);
+                    ids.forEach((id) => nodeStacks.set(id, ids));
+                    const [first] = stack;
+                    const text = String(ids.length);
+                    const badge = addBox("stack-badge", {
+                        x: first.x, y: first.y, offsetX: first.r + 3, offsetY: -first.r - 2,
+                        width: 9 + text.length * 6, height: 14, radius: 7, text,
+                        isDim: activeIds !== null && !ids.some((id) => activeIds.has(id))
+                    });
+                    badge.dataset.nodeId = ids[0];
+                    badge.addEventListener("click", () => activateNode(ids[0]));
+                });
+                positionGraphOverlay();
+
+                document.querySelector(`${boxNetworkId} .graph-note`).textContent = [
+                    viewportGroup.querySelector("line.edge-level-4") ? "線が濃く太いほど、2つの文書の類似貢献度が近い" : "",
+                    nodeStacks.size > 0 ? "黒い丸の数字は、重なっている文書の数" : ""
+                ].filter(Boolean).join(" ／ ");
+            }
+
+            /* 表示位置の移動に合わせて、説明語と重なりの件数を動かす関数 */
+            function positionGraphOverlay()
+            {
+                const { tx, ty, scale } = viewCoordsState;
+                document.querySelectorAll(`${boxNetworkId} g.network-overlay > g`).forEach((group) => {
+                    const x = Number(group.dataset.x) * scale + tx + Number(group.dataset.offsetX);
+                    const y = Number(group.dataset.y) * scale + ty + Number(group.dataset.offsetY);
+                    group.setAttribute("transform", `translate(${x}, ${y})`);
+                });
+            }
+
+            /* グラフの枠の中で、ノードの近くに要素を置く関数 */
+            function placeNearNode(element, nodeId, gap)
+            {
+                const box = document.querySelector(boxNetworkId);
+                const circle = box.querySelector(`circle[data-node-id="${nodeId}"]`);
+                const { tx, ty, scale } = viewCoordsState;
+                const x = Number(circle.getAttribute("cx")) * scale + tx;
+                const y = Number(circle.getAttribute("cy")) * scale + ty;
+                const left = Math.max(4, Math.min(box.clientWidth - element.offsetWidth - 4, x + gap));
+                const fitsBelow = y + gap + element.offsetHeight + 4 <= box.clientHeight;
+                const top = fitsBelow ? y + gap : Math.max(4, y - gap - element.offsetHeight);
+                element.style.left = `${left}px`;
+                element.style.top = `${top}px`;
+            }
+
+            function hideTooltip()
+            {
+                document.querySelector(`${boxNetworkId} .graph-tooltip`)?.remove();
+            }
+
+            /* ノードにカーソルを合わせたときに、文書の概要を表示する関数 */
+            function setupTooltip(boxNetwork, boxSVG)
+            {
+                boxSVG.addEventListener("mouseover", (event) => {
+                    hideTooltip();
+                    const target = event.target.closest("[data-node-id]");
+                    if (!target || event.buttons !== 0 || boxNetwork.querySelector(".stack-popover")) return;
+                    const doc = findDocument(Number(target.dataset.nodeId));
+                    const body = doc.plain.trim();
+                    const tooltip = createTextElement("div", "graph-tooltip", "");
+                    tooltip.append(
+                        createTextElement("div", "graph-tooltip-title", doc.isQuery
+                            ? "クエリ文書"
+                            : `${doc.keyword} ・ ${doc.rank}位 ・ 類似度 ${doc.querySimilarity.toFixed(3)}`),
+                        createTextElement("div", "", body.length > 60 ? `${body.slice(0, 60)}…` : body)
+                    );
+                    const stack = nodeStacks.get(doc.id);
+                    if (stack) tooltip.append(createTextElement("div", "graph-tooltip-title", `${stack.length}件が重なっています。クリックで一覧を表示`));
+                    boxNetwork.appendChild(tooltip);
+                    placeNearNode(tooltip, doc.id, 14);
+                });
+                boxSVG.addEventListener("mouseleave", hideTooltip);
+            }
+
+            function closeStackPopover()
+            {
+                document.querySelector(`${boxNetworkId} .stack-popover`)?.remove();
+            }
+
+            /* 重なっている文書の一覧を表示する関数 */
+            function openStackPopover(nodeId)
+            {
+                hideTooltip();
+                closeStackPopover();
+                const ids = nodeStacks.get(nodeId);
+                const popover = createTextElement("div", "stack-popover", "");
+                popover.setAttribute("role", "group");
+                popover.setAttribute("aria-label", "重なっている文書");
+                popover.append(
+                    createTextElement("p", "doc-list-title", `重なっている文書 ${ids.length}件`),
+                    createDocumentList(ids.map(findDocument).map((doc) => ({
+                        doc, similarity: doc.querySimilarity, showRank: true
+                    })))
+                );
+                popover.addEventListener("keydown", (event) => {
+                    const buttons = [...popover.querySelectorAll("button")];
+                    const index = buttons.indexOf(document.activeElement);
+                    if (event.key === "Escape") {
+                        closeStackPopover();
+                        document.querySelector(`${boxNetworkId} .network-svg`).focus();
+                    } else if (event.key === "ArrowDown") {
+                        buttons[Math.min(buttons.length - 1, index + 1)].focus();
+                    } else if (event.key === "ArrowUp") {
+                        buttons[Math.max(0, index - 1)].focus();
+                    } else {
+                        return;
+                    }
+                    event.preventDefault();
+                });
+                document.querySelector(boxNetworkId).appendChild(popover);
+                placeNearNode(popover, nodeId, 12);
+                popover.querySelector("button").focus({ preventScroll: true });
+            }
+
+            /* ノードを押したときの処理。重なっていれば一覧を表示し、重なっていなければ選択する */
+            function activateNode(nodeId)
+            {
+                if (nodeStacks.has(nodeId)) openStackPopover(nodeId);
+                else selectNode(nodeId);
             }
 
             /* 縮小表示でも見えるように、ノードの表示上の半径を調整する関数 */
@@ -2493,14 +3101,20 @@
 
             function selectNode(nodeId)
             {
+                const doc = findDocument(nodeId);
                 selectedNodeId = nodeId;
                 highlightedKeyword = null;
-                generateSimilarDocumentDetail(nodeId);
+                renderSelectedDocument(doc);
+                if (!document.querySelector("#doc-panel-results").hidden) selectDocTab("text");
                 updateGraphHighlight();
                 panZoom?.reveal(nodeId);
-                const doc = documents.find((candidate) => candidate.id === nodeId);
-                document.querySelector("#selection-announcement").textContent =
-                    `${doc.isQuery ? "クエリ文書" : doc.keyword}、${doc.name}、つながる文書${getNeighbors(nodeId).length}件`;
+                const stack = nodeStacks.get(nodeId);
+                document.querySelector("#selection-announcement").textContent = [
+                    doc.isQuery ? "クエリ文書" : `${doc.rank}位、${doc.keyword}`,
+                    doc.name,
+                    `つながる文書${getNeighbors(nodeId).length}件`,
+                    ...(stack ? [`${stack.length}件が重なっています。Enterキーで一覧を表示します`] : [])
+                ].join("、");
             }
 
             /* 選択中のノードから見て、指定した向きで最も近いノードを選択する関数。未選択ならクエリ文書を選ぶ */
@@ -2542,39 +3156,61 @@
                 updateGraphHighlight();
             }
 
-            /* 選択中のノードとつながる文書、または凡例で選んだ説明語のノードを強調する関数 */
+            /* 強調する文書のidを返す関数。強調しないときはnullを返す。選択、凡例、検索の順に優先する */
+            function getActiveIds()
+            {
+                let ids = [];
+                if (selectedNodeId !== null) {
+                    ids = [selectedNodeId, ...getNeighbors(selectedNodeId).map((neighbor) => neighbor.id)];
+                } else if (highlightedKeyword !== null) {
+                    ids = documents.filter((doc) => doc.keyword === highlightedKeyword).map((doc) => doc.id);
+                } else if (searchText) {
+                    ids = getSearchMatches().map((doc) => doc.id);
+                }
+                return ids.length > 0 ? new Set(ids) : null;
+            }
+
+            /* 色を割り当てていない分類を凡例で選んでいる間だけ、見分けられる色に変える関数 */
+            function getDisplayColor(keyword, color)
+            {
+                return keyword === highlightedKeyword && color === otherCategoryColor ? temporaryCategoryColor : color;
+            }
+
+            /* 選択中のノードとつながる文書、または凡例や検索欄で選んだ文書のノードを強調する関数 */
             function updateGraphHighlight()
             {
                 const viewportGroup = document.querySelector(`${boxNetworkId} g.network-viewport`);
                 if (!viewportGroup) return;
 
-                const activeIds = new Set();
-                if (selectedNodeId !== null) {
-                    activeIds.add(selectedNodeId);
-                    getNeighbors(selectedNodeId).forEach((neighbor) => activeIds.add(neighbor.id));
-                } else if (highlightedKeyword !== null) {
-                    documents
-                        .filter((doc) => doc.keyword === highlightedKeyword)
-                        .forEach((doc) => activeIds.add(doc.id));
-                }
-
-                viewportGroup.classList.toggle("has-highlight", activeIds.size > 0);
+                const activeIds = getActiveIds();
+                viewportGroup.classList.toggle("has-highlight", activeIds !== null);
                 viewportGroup.querySelectorAll("circle").forEach((circle) => {
                     const id = Number(circle.getAttribute("data-node-id"));
-                    circle.classList.toggle("is-active", activeIds.has(id));
+                    const doc = findDocument(id);
+                    const color = getDisplayColor(doc.keyword, doc.color);
+                    circle.classList.toggle("is-active", Boolean(activeIds?.has(id)));
                     circle.classList.toggle("is-selected", id === selectedNodeId);
+                    circle.style.fill = color === doc.color ? "" : color;
                 });
                 viewportGroup.querySelectorAll("line").forEach((line) => {
                     const source = Number(line.getAttribute("data-source-id"));
                     const target = Number(line.getAttribute("data-target-id"));
                     const isActive = selectedNodeId !== null
                         ? source === selectedNodeId || target === selectedNodeId
-                        : activeIds.has(source) && activeIds.has(target);
+                        : Boolean(activeIds?.has(source) && activeIds.has(target));
                     line.classList.toggle("is-active", isActive);
                 });
                 document.querySelectorAll(`${boxCategoryId} .legend-item`).forEach((item) => {
+                    const dot = item.querySelector(".legend-dot");
+                    const color = getDisplayColor(item.dataset.keyword, dot.getAttribute("data-base-color"));
                     item.setAttribute("aria-pressed", String(item.dataset.keyword === highlightedKeyword));
+                    dot.style.setProperty("--category-color", toSaturatedColor(color, categorySaturationPercent));
                 });
+                document.querySelectorAll(`${boxDocumentDetailId} .neighbor-item`).forEach((item) => {
+                    if (Number(item.dataset.docId) === selectedNodeId) item.setAttribute("aria-current", "true");
+                    else item.removeAttribute("aria-current");
+                });
+                updateGraphOverlay();
             }
 
             function setupPanZoom(boxNetwork, boxSVG, viewportGroup)
@@ -2590,6 +3226,7 @@
                     scale: 1,
                     tx: 0,
                     ty: 0,
+                    fitted: true, // 全体表示のまま、利用者が動かしていない状態
                     dragging: false,
                     moved: 0,
                     lastX: 0,
@@ -2601,8 +3238,18 @@
                     updateNodeScreenSizes(viewportGroup, state.scale);
                     viewCoordsState = { tx: state.tx, ty: state.ty, scale: state.scale };
                     updateViewCoordsText();
+                    positionGraphOverlay();
+                    hideTooltip();
+                    closeStackPopover();
+                };
+                // 拡大率が変わると、重なりと説明語を置ける場所も変わる。操作が止まってから計算し直す
+                let overlayTimer = 0;
+                const scheduleOverlayUpdate = () => {
+                    clearTimeout(overlayTimer);
+                    overlayTimer = setTimeout(updateGraphOverlay, 120);
                 };
                 const fitGraphInView = () => {
+                    state.fitted = true;
                     const bounds = getGraphBounds(viewportGroup);
                     const rect = boxSVG.getBoundingClientRect();
                     if (!bounds || rect.width <= 0 || rect.height <= 0) {
@@ -2614,14 +3261,25 @@
                     }
                     const pad = 24;
                     const scaleX = (rect.width - pad * 2) / bounds.width;
-                    const scaleY = (rect.height - pad * 2) / bounds.height;
+                    const stretch = isVerticallyStretched
+                        ? Math.max(1, Math.min(maxVerticalStretch, (rect.height - pad * 2) / (bounds.height * scaleX)))
+                        : 1;
+                    applyVerticalStretch(viewportGroup, stretch);
+                    const height = bounds.height * stretch;
+                    const scaleY = (rect.height - pad * 2) / height;
                     const nextScale = Math.max(0.05, Math.min(8, Math.min(scaleX, scaleY)));
                     state.scale = nextScale;
                     state.tx = pad + (rect.width - pad * 2 - bounds.width * nextScale) / 2 - bounds.minX * nextScale;
-                    state.ty = pad + (rect.height - pad * 2 - bounds.height * nextScale) / 2 - bounds.minY * nextScale;
+                    state.ty = pad + (rect.height - pad * 2 - height * nextScale) / 2 - bounds.minY * stretch * nextScale;
                     applyTransform();
+                    updateGraphOverlay();
                 };
                 fitGraphInView();
+                // 枠の大きさが変わったとき、全体表示のままなら合わせ直す
+                const resizeObserver = new ResizeObserver(() => {
+                    if (state.fitted) fitGraphInView();
+                });
+                resizeObserver.observe(boxSVG);
 
                 // 指定した位置を動かさずに拡大・縮小する
                 const zoomAt = (factor, x, y) => {
@@ -2630,10 +3288,12 @@
 
                     const worldX = (x - state.tx) / state.scale;
                     const worldY = (y - state.ty) / state.scale;
+                    state.fitted = false;
                     state.scale = nextScale;
                     state.tx = x - worldX * state.scale;
                     state.ty = y - worldY * state.scale;
                     applyTransform();
+                    scheduleOverlayUpdate();
                 };
                 // ノードが表示範囲の外にあるときだけ、見える位置まで動かす
                 const reveal = (nodeId) => {
@@ -2647,6 +3307,7 @@
                     const dx = Math.max(margin, Math.min(rect.width - margin, x)) - x;
                     const dy = Math.max(margin, Math.min(rect.height - margin, y)) - y;
                     if (dx === 0 && dy === 0) return;
+                    state.fitted = false;
                     state.tx += dx;
                     state.ty += dy;
                     applyTransform();
@@ -2675,7 +3336,11 @@
                     else if (event.key === "+" || event.key === ";") panZoom.zoomBy(1.25);
                     else if (event.key === "-") panZoom.zoomBy(0.8);
                     else if (event.key === "0") panZoom.fit();
-                    else if (event.key === "Escape") clearGraphHighlight();
+                    else if (event.key === "Enter" && nodeStacks.has(selectedNodeId)) openStackPopover(selectedNodeId);
+                    else if (event.key === "Escape") {
+                        hideTooltip();
+                        clearGraphHighlight();
+                    }
                     else return;
                     event.preventDefault();
                 };
@@ -2683,13 +3348,13 @@
                 boxSVG.setAttribute("role", "application");
                 boxSVG.setAttribute(
                     "aria-label",
-                    "ネットワーク図。矢印キーで隣のノードを選択、プラスとマイナスで拡大・縮小、0で全体表示、Escapeで選択を解除します。"
+                    "ネットワーク図。矢印キーで隣のノードを選択、Enterで重なった文書の一覧、プラスとマイナスで拡大・縮小、0で全体表示、Escapeで選択を解除します。"
                 );
 
                 const onMouseDown = (event) => {
                     if (event.button !== 0) return;
                     state.moved = 0;
-                    if (event.target.closest("circle")) return;
+                    if (event.target.closest("[data-node-id]")) return;
                     state.dragging = true;
                     state.lastX = event.clientX;
                     state.lastY = event.clientY;
@@ -2698,6 +3363,7 @@
 
                 const onMouseMove = (event) => {
                     if (!state.dragging) return;
+                    state.fitted = false;
                     state.moved += Math.abs(event.clientX - state.lastX) + Math.abs(event.clientY - state.lastY);
                     state.tx += event.clientX - state.lastX;
                     state.ty += event.clientY - state.lastY;
@@ -2714,7 +3380,7 @@
 
                 // 何もない場所のクリックで強調を解除する。ドラッグで移動したときは解除しない
                 const onClick = (event) => {
-                    if (event.target.closest("circle") || state.moved > 4) return;
+                    if (event.target.closest("[data-node-id]") || state.moved > 4) return;
                     clearGraphHighlight();
                 };
 
@@ -2727,6 +3393,8 @@
                 boxNetwork.addEventListener("mouseleave", stopDrag);
 
                 detachPanZoomHandlers = () => {
+                    clearTimeout(overlayTimer);
+                    resizeObserver.disconnect();
                     boxSVG.removeEventListener("click", onClick);
                     boxSVG.removeEventListener("keydown", onKeyDown);
                     boxSVG.removeEventListener("wheel", onWheel);
@@ -2890,9 +3558,9 @@
                 workspace.setAttribute("aria-busy", String(generating));
             }
 
-            function setupTabs()
+            /* タブの切り替えを設定し、指定したタブを選ぶ関数を返す */
+            function bindTabs(tabs)
             {
-                const tabs = [...document.querySelectorAll('.tab-list [role="tab"]')];
                 const select = (selected) => {
                     tabs.forEach((tab) => {
                         const isSelected = tab === selected;
@@ -2911,6 +3579,7 @@
                         next.focus();
                     });
                 });
+                return select;
             }
 
             /* 最初の画面にグラフ全体が収まる高さにする関数。境界線で変更した高さは維持する */
@@ -3141,7 +3810,7 @@ sequenceDiagram
             document.addEventListener("DOMContentLoaded", () =>
             {
                 setupQueryForm();
-                setupTabs();
+                bindTabs([...document.querySelectorAll(".tab-list .tab-button")]);
                 applyGraphDisplayMode("side");
                 generateColorControl();
                 setGraphWorkspaceLocked(true);
@@ -3151,6 +3820,11 @@ sequenceDiagram
                 renderDebugPanel();
                 fitGraphHeight();
                 window.addEventListener("resize", fitGraphHeight);
+                // 表示設定と重なりの一覧は、ほかの場所を押すと閉じる
+                document.addEventListener("pointerdown", (event) => {
+                    if (!event.target.closest("#view-settings")) document.querySelector("#view-settings").open = false;
+                    if (!event.target.closest(".stack-popover")) closeStackPopover();
+                });
             });
         </script>
 <!-- ==== End Script ==== -->
