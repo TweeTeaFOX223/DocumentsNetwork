@@ -4,6 +4,7 @@ pub mod api;
 pub mod dataset;
 pub mod graph;
 pub mod layout;
+pub mod overview;
 mod rng;
 pub mod search;
 pub mod server;

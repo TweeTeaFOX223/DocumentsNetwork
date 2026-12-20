@@ -22,5 +22,6 @@ pub fn app() -> App {
         },
         tokenizer: Tokenizer::new().unwrap(),
         seed: None,
+        map: Default::default(),
     }
 }

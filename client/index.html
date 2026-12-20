@@ -1144,6 +1144,7 @@
             <h1 class="app-title">類似貢献度に基づく文書検索結果の可視化分析ツール</h1>
             <div class="app-links">
                 <button id="open-architecture-guide" class="ui basic button" type="button">アプリのシーケンス図</button>
+                <a class="ui basic button" href="./map.html">コーパス全体の地図（おまけ）</a>
                 <a class="ui basic button" href="https://github.com/o-zack-0390/DocumentsNetwork" target="_blank" rel="noopener noreferrer">リポジトリ/説明書</a>
             </div>
         </header>
@@ -1250,6 +1251,7 @@
                             <li><strong>グラフ生成（<code>/api/graph</code>）</strong>: 索引で見つけた類似文書から構成グラフを作り、座標を計算して JSON で返します。</li>
                             <li><strong>索引</strong>: 起動時に <code>0_data</code> の <code>uid.txt</code>、<code>doc.txt</code>、<code>wakachi.txt</code> から作り、メモリ上に保持します。類似文書の検索と、類似貢献度の計算を行います。<code>wakachi.txt</code> がなければ <code>doc.txt</code> から生成します。</li>
                             <li><strong>外部アプリ向けのAPI（<code>/api/v1</code>）</strong>: 同じ索引と計算を、ほかのアプリから使うための入口です。この画面では使いません。分かち書きもまとめて行うため、1回の呼び出しで結果が返ります。</li>
+                            <li><strong>コーパス全体の地図（<code>/map.html</code>、おまけ）</strong>: 検索対象の全文書を1枚に配置する別の画面です。研究の手法と評価（<code>cv</code>、<code>on</code>）は使いません。地図は最初に開いたときに計算し、サーバーを止めるまで保持します。</li>
                         </ul>
                     </section>
                     <section class="architecture-detail-card">

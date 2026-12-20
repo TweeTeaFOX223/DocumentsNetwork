@@ -77,6 +77,26 @@ impl Index {
         self.words.len()
     }
 
+    /// 検索対象の全文書の、ノルム1に正規化したTF-IDFベクトル。
+    ///
+    /// クエリを含めずにIDFを計算するため、全文書に現れる単語の重みは0になる。
+    pub fn document_vectors(&self) -> Vec<Vector> {
+        let total = (self.counts.len() as f64).ln();
+        let idf: Vec<f64> = self.frequency.iter().map(|&f| total - f64::from(f).ln()).collect();
+        self.counts
+            .iter()
+            .map(|counts| {
+                let mut vector: Vector = counts
+                    .iter()
+                    .map(|&(term, n)| (term, n * idf[term as usize]))
+                    .filter(|&(_, weight)| weight > 0.0)
+                    .collect();
+                normalize(&mut vector);
+                vector
+            })
+            .collect()
+    }
+
     /// クエリ文書自身を含めて、類似度の高い順に最大`limit`件を返す。
     ///
     /// クエリ文書も1文書として数えてIDFを計算する。索引は書き換えないため、同時に呼び出せる。

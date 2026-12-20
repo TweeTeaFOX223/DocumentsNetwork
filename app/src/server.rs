@@ -3,12 +3,12 @@
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use axum::extract::{DefaultBodyLimit, Request, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, Request, State};
 use axum::http::uri::Authority;
 use axum::http::{header, HeaderValue, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -18,6 +18,7 @@ use crate::api::{self, Problem, ProblemCode};
 use crate::dataset::{parse_name, Dataset};
 use crate::graph::{self, Graph, GraphType};
 use crate::layout::{self, LayoutType, Point};
+use crate::overview::{self, MapCache, MapLayout};
 use crate::search::{cosine, Hit, SearchResult};
 use crate::tokenizer::Tokenizer;
 
@@ -31,6 +32,8 @@ const MAX_NODES: usize = 1000;
 #[folder = "../client"]
 #[include = "index.html"]
 #[include = "quality-metrics.js"]
+#[include = "map.html"]
+#[include = "map.js"]
 #[include = "vendor/*"]
 struct Assets;
 
@@ -39,6 +42,8 @@ pub struct App {
     pub tokenizer: Tokenizer,
     /// 初期配置に使う乱数の種。`None`なら、CEとKKはリクエストのたびに変える
     pub seed: Option<u32>,
+    /// コーパス全体の地図(おまけの機能)の計算結果
+    pub map: MapCache,
 }
 
 /// 接続の制限。
@@ -161,6 +166,8 @@ pub fn router(app: Arc<App>, access: Access) -> Router {
     Router::new()
         .route("/api/wakachi", post(wakachi))
         .route("/api/graph", post(graph_api))
+        .route("/api/map", get(map_api))
+        .route("/api/map/documents/{id}", get(map_document))
         .nest("/api/v1", api::router(access.origins))
         .fallback(asset)
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
@@ -225,6 +232,104 @@ async fn wakachi(State(app): State<Arc<App>>, Json(request): Json<WakachiRequest
 
 async fn graph_api(State(app): State<Arc<App>>, Json(request): Json<GraphRequest>) -> Response {
     run(move || app.generate(request)).await
+}
+
+#[derive(Deserialize)]
+struct MapQuery {
+    layout: Option<String>,
+}
+
+/// コーパス全体の地図の応答。座標は小数点以下2桁に丸める。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MapResponse<'a> {
+    layout: &'static str,
+    width: f64,
+    height: f64,
+    radius: f64,
+    x: Vec<f64>,
+    y: Vec<f64>,
+    /// 線で結ぶ文書の番号(0始まり)を2つずつ並べたもの
+    edges: Vec<usize>,
+    names: &'a [String],
+    groups: &'a [usize],
+    group_names: &'a [String],
+    seconds: f64,
+    metrics: &'a overview::Metrics,
+    graph: MapGraph,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MapGraph {
+    neighbors: usize,
+    edges: usize,
+    mutual_edges: usize,
+    added_edges: usize,
+    seconds: f64,
+}
+
+/// コーパス全体の地図(おまけの機能)。初回は計算に数秒かかり、以後は保存した結果を返す。
+async fn map_api(State(app): State<Arc<App>>, Query(query): Query<MapQuery>) -> Response {
+    let name = query.layout.as_deref().unwrap_or("TFDP");
+    let Some(kind) = MapLayout::parse(name) else {
+        let message = format!("layoutはPMDS、SGD、TFDPのいずれかにしてください: {name}");
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": message }))).into_response();
+    };
+    let shared = app.clone();
+    let work = move || {
+        let names = &shared.dataset.names;
+        let corpus = shared.map.corpus(&shared.dataset.index, names);
+        (corpus, shared.map.layout(&shared.dataset.index, names, kind))
+    };
+    let (corpus, result) = match tokio::task::spawn_blocking(work).await {
+        Ok(done) => done,
+        Err(error) => {
+            eprintln!("地図の計算が異常終了しました: {error}");
+            let message = "地図の計算が異常終了しました。";
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": message }))).into_response();
+        }
+    };
+    let round = |v: f64| (v * 100.0).round() / 100.0;
+    Json(MapResponse {
+        layout: kind.code(),
+        width: overview::WIDTH,
+        height: overview::HEIGHT,
+        radius: overview::RADIUS,
+        x: result.points.iter().map(|p| round(p[0])).collect(),
+        y: result.points.iter().map(|p| round(p[1])).collect(),
+        edges: corpus.edges.iter().flat_map(|&(i, j)| [i, j]).collect(),
+        names: &app.dataset.names,
+        groups: &corpus.groups,
+        group_names: &corpus.group_names,
+        seconds: result.seconds,
+        metrics: &result.metrics,
+        graph: MapGraph {
+            neighbors: overview::NEIGHBORS,
+            edges: corpus.edges.len(),
+            mutual_edges: corpus.mutual_edges,
+            added_edges: corpus.added_edges,
+            seconds: corpus.seconds,
+        },
+    })
+    .into_response()
+}
+
+/// 地図で選んだ文書の本文。`id`は`doc.txt`の行番号(1始まり)で、`/api/v1`と同じ。
+async fn map_document(State(app): State<Arc<App>>, Path(id): Path<usize>) -> Response {
+    let dataset = &app.dataset;
+    match id.checked_sub(1).filter(|&i| i < dataset.texts.len()) {
+        Some(i) => Json(json!({
+            "id": id,
+            "name": dataset.names[i],
+            "text": dataset.texts[i],
+        }))
+        .into_response(),
+        None => {
+            let message = format!("文書が見つかりません: {id}");
+            (StatusCode::NOT_FOUND, Json(json!({ "error": message }))).into_response()
+        }
+    }
 }
 
 /// 時間のかかる計算を専用のスレッドで実行し、結果をJSONで返す。

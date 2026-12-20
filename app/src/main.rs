@@ -95,7 +95,7 @@ async fn run(args: Args) -> Result<(), String> {
     if !args.no_open {
         open_browser(&url);
     }
-    let app = Arc::new(App { dataset, tokenizer, seed: args.seed });
+    let app = Arc::new(App { dataset, tokenizer, seed: args.seed, map: Default::default() });
     let access = Access { hosts: args.allow_host, origins: args.allow_origin };
     axum::serve(listener, router(app, access)).await.map_err(|e| e.to_string())
 }
