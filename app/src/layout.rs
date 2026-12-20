@@ -3,6 +3,8 @@
 //! MDS・CE・KKの計算式と計算順序は、元のC版(mds.c / ce.c / kk.c)に合わせている。
 
 use nalgebra::{DMatrix, SymmetricEigen};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use crate::graph::{path_lengths, Graph};
 use crate::rng::Rng;
@@ -19,11 +21,18 @@ const MIN_PIVOT: f64 = 1.0e-4;
 
 pub type Point = [f64; 2];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// 配置方法。推奨は`KK`。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
+#[serde(rename_all = "UPPERCASE")]
 pub enum LayoutType {
+    /// スペクトラル法
     Se,
+    /// 多次元尺度法
     Mds,
+    /// クロスエントロピー法
     Ce,
+    /// ばねモデル法
+    #[default]
     Kk,
 }
 

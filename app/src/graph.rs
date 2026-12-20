@@ -1,14 +1,23 @@
 //! 類似貢献度ベクトルから構成グラフを作る(KNN / MST / MST-hML)。
 
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
 use crate::search::Vector;
 
 /// 重みなし無向グラフの隣接リスト。
 pub type Graph = Vec<Vec<usize>>;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// グラフの種類(どの文書どうしを線で結ぶか)。推奨は`KNN`。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
+#[serde(rename_all = "UPPERCASE")]
 pub enum GraphType {
+    /// K最近傍法
+    #[default]
     Knn,
+    /// 最小全域法
     Mst,
+    /// MST-hML法
     Hml,
 }
 

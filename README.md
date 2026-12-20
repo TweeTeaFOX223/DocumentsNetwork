@@ -196,6 +196,12 @@ cargo run --release -- --data ../0_data
 | `--host <アドレス>` | 待ち受けるアドレス（既定値: `127.0.0.1`）。他のPCから使う場合は `0.0.0.0`              |
 | `--seed <整数>`     | 初期配置の乱数の種。指定すると毎回同じ配置になる                                       |
 | `--no-open`         | 起動時にブラウザを開かない                                                             |
+| `--allow-host <名前>` | URLのホスト名として許可する名前（例: `my-pc`）。`localhost` とIPアドレスは指定しなくても使える |
+| `--allow-origin <URL>` | [外部アプリ向けのAPI](#外部アプリ向けのapi)を、ブラウザから呼び出せるようにするサイト（例: `https://example.com`） |
+
+`--allow-host` と `--allow-origin` は、複数ある場合は繰り返し指定します。
+
+他のPCから `http://my-pc:3000/` のようなホスト名で開くと、「許可していないホスト名です」と表示されます。IPアドレスで開くか、`--allow-host my-pc` を付けて起動してください。悪意のあるサイトがブラウザ経由で文書を読み取る攻撃（DNSリバインディング）を防ぐための制限です。
 
 #### ビルド済みのzipを使う場合（Windows）
 [Releases](https://github.com/TweeTeaFOX223/DocumentsNetwork/releases) にzipがあれば、ダウンロードして展開し、`documents-network.exe` をダブルクリックするだけで使えます。Rustのインストールは不要です。検索対象を変えるときは、展開先の `0_data` の中身を差し替えてください。
@@ -208,6 +214,8 @@ zipの作り方は次のとおりです。実行ファイル、`0_data`、`0_que
 ```
 docker compose up --build
 ```
+オプションを付ける場合は、`docker-compose.yaml` の `app` に `command: ["--allow-host", "my-pc"]` のように書きます。
+
 以前の3コンテナ構成を使っていた場合は、`--remove-orphans` を付けると古いコンテナを削除できます。
 
 #### 変更を反映する操作
@@ -341,7 +349,8 @@ docker compose up --build
 ### 構成
 | 場所                   | 内容                                                                   |
 | ---------------------- | ---------------------------------------------------------------------- |
-| `app/src/server.rs`    | 画面の配信とAPI                                                        |
+| `app/src/server.rs`    | 画面の配信と、画面用のAPI                                              |
+| `app/src/api.rs`       | 外部アプリ向けのAPI                                                    |
 | `app/src/tokenizer.rs` | 前処理と分かち書き                                                     |
 | `app/src/dataset.rs`   | `0_data` の読み込み                                                    |
 | `app/src/search.rs`    | TF-IDFによる検索、類似貢献度ベクトルの計算                             |
@@ -370,7 +379,127 @@ docker compose up --build
 | `KK` / `MST` | 30.0      | 31.1      | 0         | 0         |
 | `KK` / `HML` | 40.9      | 41.6      | 0         | 0         |
 
-### グラフ生成API仕様
+### 外部アプリ向けのAPI
+ほかのアプリから検索やグラフの計算を使うためのAPIです。`http://localhost:3000/api/v1` の下にあります。
+
+| メソッドとパス          | 内容                                                                     |
+| ----------------------- | ------------------------------------------------------------------------ |
+| `POST /search`          | 文章に似ている文書を、順位・類似度・似ている理由の単語とともに返す       |
+| `POST /graph`           | 検索結果に、ネットワーク図の座標とエッジを加えて返す                     |
+| `GET /health`           | 稼働確認。検索できる状態になると、バージョンと文書数を返す               |
+| `GET /openapi.json`     | 仕様書（OpenAPI 3.1）。項目の説明やクライアントの自動生成に使える        |
+
+アプリを別のアプリから起動する場合は、`--no-open` を付けて起動し、`GET /health` が応答するまで待ってください。
+
+#### リクエスト
+必須なのは `text` だけです。ほかの項目を省略すると、画面の推奨と同じ手法になります。
+
+| フィールド名  | 型      | 既定値  | 説明                                                         |
+| ------------- | ------- | ------- | ------------------------------------------------------------ |
+| `text`        | string  | （必須） | 検索する文章。単語への分割はサーバーが行う                   |
+| `limit`       | number  | `100`   | 返す文書数の上限（1〜1000）。クエリ文書は数えない            |
+| `includeText` | boolean | `false` | 文書の本文を応答に含める                                     |
+| `layout`      | string  | `"KK"`  | `/graph` だけ。配置方法（`SE` / `MDS` / `CE` / `KK`）        |
+| `graph`       | string  | `"KNN"` | `/graph` だけ。グラフの種類（`KNN` / `MST` / `HML`）         |
+| `seed`        | number  | なし    | `/graph` だけ。初期配置の乱数の種。同じ値なら同じ配置になる  |
+
+画面の検索件数は、クエリ文書も1件と数えます。画面の「100件」と同じグラフにするには、`limit` を `99` にしてください。
+
+#### `/search` の応答
+```json
+{
+  "query": {
+    "keyword": "スマート",
+    "contributions": [{ "word": "スマート", "share": 0.45 }]
+  },
+  "results": [
+    {
+      "id": 1234,
+      "rank": 1,
+      "name": "it-life-hack-0000000.txt",
+      "similarity": 0.312,
+      "keyword": "スマート",
+      "contributions": [{ "word": "スマート", "share": 0.62 }]
+    }
+  ]
+}
+```
+- `id`：`doc.txt` の行番号（1から始まる）。画面用のAPIの `id`（行番号 + 1）とは異なります。
+- `contributions`：類似度への貢献が大きい単語（最大5語）。`share` は類似度に占める割合（0〜1）です。
+- 似ている文書がなければ、`results` は空の配列になります。
+
+`/graph` の応答は、`query` と `results` の各要素に座標 `x`、`y` が加わります。ほかに `edges`（`source` と `target` は文書の `id` で、`0` はクエリ文書）、座標の範囲 `width` と `height`、使用した `layout`、`graph`、`seed` があります。
+
+#### エラー
+[RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html) の形式（`application/problem+json`）で返します。処理を分けるときは `code` を使ってください。
+```json
+{
+  "type": "about:blank",
+  "title": "Unprocessable Entity",
+  "status": 422,
+  "detail": "limitは1から1000までにしてください: 5000",
+  "code": "invalid_parameter"
+}
+```
+
+| ステータス | `code`                   | 原因                                                         |
+| ---------- | ------------------------ | ------------------------------------------------------------ |
+| 400        | `invalid_json`           | JSONとして読み取れない。UTF-8以外の文字コードで送った場合も含む |
+| 403        | `host_not_allowed`       | 許可していないホスト名でアクセスした                         |
+| 404        | `not_found`              | URLが誤っている                                              |
+| 405        | `method_not_allowed`     | GETとPOSTを取り違えている                                    |
+| 413        | `payload_too_large`      | リクエストが8MBを超えている                                  |
+| 415        | `unsupported_media_type` | `Content-Type` が `application/json` ではない                |
+| 422        | `invalid_parameter`      | 項目の不足、項目名の誤り、値の型や範囲の誤り                 |
+| 422        | `no_similar_documents`   | `/graph` で、似ている文書が見つからなかった                  |
+| 500        | `internal`               | サーバー内部の誤り                                           |
+
+#### 使用例
+Python（追加のライブラリは不要）
+```python
+import json
+import urllib.request
+
+body = json.dumps({"text": "新しいスマートフォンが発売された", "limit": 5}).encode()
+request = urllib.request.Request(
+    "http://localhost:3000/api/v1/search", body, {"Content-Type": "application/json"}
+)
+with urllib.request.urlopen(request) as response:
+    for item in json.load(response)["results"]:
+        print(item["rank"], item["name"], round(item["similarity"], 3), item["keyword"])
+```
+
+PowerShell
+```powershell
+$body = @{ text = '新しいスマートフォンが発売された'; limit = 5 } | ConvertTo-Json
+$response = Invoke-RestMethod http://localhost:3000/api/v1/search -Method Post `
+    -ContentType 'application/json' -Body ([Text.Encoding]::UTF8.GetBytes($body))
+$response.results | Format-Table rank, name, similarity, keyword
+```
+
+JavaScript（Node.js、または `--allow-origin` で許可したサイト）
+```javascript
+const response = await fetch("http://localhost:3000/api/v1/graph", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: "新しいスマートフォンが発売された", limit: 50, seed: 1 })
+});
+const { query, results, edges } = await response.json();
+console.log(query.x, query.y, results.length, edges.length);
+```
+
+curl（日本語はUTF-8のファイルに保存して送る）
+```bash
+curl http://localhost:3000/api/v1/search -H "Content-Type: application/json" --data-binary @request.json
+```
+Windowsのcurlでは、コマンドに直接書いた日本語がUTF-8で送られず、400のエラーになることがあります。
+
+#### 利用時の注意
+- 認証はありません。標準では同じPCからだけ接続できます。`--host 0.0.0.0` やDockerで起動すると、ネットワーク内のほかのPCからも文書を検索できます。
+- ブラウザで動く別のサイトからは、`--allow-origin` で許可した場合だけ呼び出せます。
+- 画面用の `/api/graph` と `/api/wakachi` は、画面に合わせて変更することがあります。外部アプリからは `/api/v1` を使ってください。
+
+### 画面用のグラフ生成API仕様
 client からサーバーへ送るリクエストと、返却されるレスポンスの仕様です。分かち書きだけを行うAPI（`POST /api/wakachi`、`{"text": "文章"}` を送ると `{"wakachiSentence": "単語 単語"}` を返す）もあります。
 
 #### エンドポイント
@@ -381,7 +510,7 @@ client からサーバーへ送るリクエストと、返却されるレスポ�
 #### リクエストボディ（JSON）
 | フィールド名  | 型     | 必須 | 説明                                             |
 | ------------- | ------ | ---- | ------------------------------------------------ |
-| `name`        | string | 必須 | クエリ文書名（例: `1 sample.txt`）               |
+| `name`        | string | 必須 | クエリ文書名（例: `1 sample.txt`）。先頭の整数と空白は取り除かれる |
 | `normalText`  | string | 必須 | クエリ文書の原文                                 |
 | `wakachiText` | string | 任意 | 分かち書き済みテキスト。省略時は `normalText` から生成 |
 | `networkType` | string | 必須 | 可視化アルゴリズム（`SE` / `MDS` / `CE` / `KK`） |
@@ -539,7 +668,7 @@ curl -X POST "http://localhost:3000/api/graph" \
 ---
 
 ### 入力サイズの制限
-サーバーが受け付けるリクエストは8MBまでです。client では、送信前に次の上限を確認しています。
+サーバーが受け付けるリクエストは8MBまでです。画面では、送信前に次の上限を確認しています。
 
 | 対象                       | 上限         |
 | -------------------------- | ------------ |

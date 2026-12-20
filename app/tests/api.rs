@@ -1,29 +1,9 @@
 //! グラフ生成のAPIの振る舞いを、小さなデータで確かめる。
 
-use documents_network::dataset::Dataset;
-use documents_network::search::Index;
-use documents_network::server::{App, GraphRequest, GraphResponse};
-use documents_network::tokenizer::Tokenizer;
+mod common;
 
-fn app() -> App {
-    let animals = ["犬", "猫", "馬", "牛", "鳥"];
-    let verbs = ["走る", "鳴く", "眠る", "食べる"];
-    let texts: Vec<String> = animals
-        .iter()
-        .flat_map(|a| verbs.iter().map(move |v| format!("{a} が 公園 で {v}")))
-        .chain((0..20).map(|i| format!("smart phone の 記事 {i}")))
-        .collect();
-    App {
-        dataset: Dataset {
-            names: (0..texts.len()).map(|i| format!("文書 {i}.txt")).collect(),
-            index: Index::new(texts.iter().map(String::as_str)),
-            texts,
-            generated: false,
-        },
-        tokenizer: Tokenizer::new().unwrap(),
-        seed: None,
-    }
-}
+use common::app;
+use documents_network::server::{GraphRequest, GraphResponse};
 
 fn request(text: &str) -> GraphRequest {
     GraphRequest {

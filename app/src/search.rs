@@ -132,8 +132,9 @@ impl Index {
                 scores.push((document, score));
             }
         }
-        // 安定ソートなので、同点は文書番号の小さい順に並ぶ
-        scores.sort_by(|a, b| b.1.total_cmp(&a.1));
+        // 同じ単語だけを持つ文書の類似度が、丸め誤差でクエリ文書をわずかに超えることがある。
+        // クエリ文書(0番)は必ず先頭にする。安定ソートなので、同点は文書番号の小さい順に並ぶ
+        scores.sort_by(|a, b| (b.0 == 0).cmp(&(a.0 == 0)).then(b.1.total_cmp(&a.1)));
         scores.truncate(limit);
 
         let mut groups: HashMap<u32, usize> = HashMap::new();
@@ -241,6 +242,17 @@ mod tests {
         let result = index().search("犬 が 鳴く", 10);
         let documents: Vec<_> = result.hits.iter().map(|h| h.document).collect();
         assert_eq!(documents, [None, Some(3), Some(0)]);
+    }
+
+    #[test]
+    fn 同じ単語だけの文書があってもクエリ自身が先頭になる() {
+        // 並び順の違いによる丸め誤差で、文書の類似度がクエリ文書自身をわずかに超える組み合わせ
+        let index = Index::new(["牛 猫 犬 犬 馬", "車"]);
+        let hits = index.search("犬 犬 猫 馬 牛", 10).hits;
+        assert!(hits[1].similarity > hits[0].similarity);
+        assert_eq!(hits[0].document, None);
+        // 件数を絞っても、クエリ文書が外れない
+        assert_eq!(index.search("犬 犬 猫 馬 牛", 1).hits[0].document, None);
     }
 
     #[test]

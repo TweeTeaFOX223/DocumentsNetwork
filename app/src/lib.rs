@@ -1,5 +1,6 @@
 //! 類似貢献度に基づく文書検索結果の可視化分析ツール。
 
+pub mod api;
 pub mod dataset;
 pub mod graph;
 pub mod layout;

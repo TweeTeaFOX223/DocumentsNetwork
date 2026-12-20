@@ -1,20 +1,24 @@
-//! 画面の配信と、分かち書き・グラフ生成のAPI。
+//! 画面の配信と、画面用のAPI。外部アプリ向けのAPIは`api`にある。
 
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use axum::extract::{DefaultBodyLimit, State};
-use axum::http::{header, StatusCode, Uri};
+use axum::extract::{DefaultBodyLimit, Request, State};
+use axum::http::uri::Authority;
+use axum::http::{header, HeaderValue, StatusCode, Uri};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use utoipa::ToSchema;
 
+use crate::api::{self, Problem, ProblemCode};
 use crate::dataset::{parse_name, Dataset};
-use crate::graph::{self, GraphType};
-use crate::layout::{self, LayoutType};
-use crate::search::cosine;
+use crate::graph::{self, Graph, GraphType};
+use crate::layout::{self, LayoutType, Point};
+use crate::search::{cosine, Hit, SearchResult};
 use crate::tokenizer::Tokenizer;
 
 /// 受け付けるリクエストの上限
@@ -35,6 +39,15 @@ pub struct App {
     pub tokenizer: Tokenizer,
     /// 初期配置に使う乱数の種。`None`なら、CEとKKはリクエストのたびに変える
     pub seed: Option<u32>,
+}
+
+/// 接続の制限。
+#[derive(Clone, Default)]
+pub struct Access {
+    /// IPアドレスと`localhost`のほかに、URLのホスト名として許可する名前
+    pub hosts: Vec<String>,
+    /// ブラウザで動く別のサイトのうち、`/api/v1`の利用を許可するもの
+    pub origins: Vec<HeaderValue>,
 }
 
 /// 利用者の入力が原因で処理できない場合のエラー。
@@ -108,20 +121,80 @@ pub struct Node {
     pub color: String,
 }
 
-#[derive(Serialize)]
+/// 類似度への貢献が大きい単語。
+#[derive(Serialize, ToSchema)]
 pub struct Contribution {
     pub word: String,
-    /// クエリ文書との類似度に占める割合
+    /// クエリ文書との類似度に占める割合(0から1)
     pub share: f64,
 }
 
-pub fn router(app: Arc<App>) -> Router {
+impl Contribution {
+    pub fn list(hit: &Hit) -> Vec<Self> {
+        hit.top_words
+            .iter()
+            .map(|(word, share)| Self { word: word.clone(), share: *share })
+            .collect()
+    }
+}
+
+/// 検索結果から作ったグラフと、その配置。
+pub struct Placement {
+    pub graph: Graph,
+    /// 検索結果と同じ順に並ぶ座標
+    pub points: Vec<Point>,
+    pub seed: u32,
+}
+
+impl Placement {
+    /// 線で結ぶ2つの文書の位置。同じ組は一度だけ返す。
+    pub fn edges(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        self.graph
+            .iter()
+            .enumerate()
+            .flat_map(|(i, row)| row.iter().filter(move |&&k| k > i).map(move |&k| (i, k)))
+    }
+}
+
+pub fn router(app: Arc<App>, access: Access) -> Router {
+    let hosts: Arc<[String]> = access.hosts.into();
     Router::new()
         .route("/api/wakachi", post(wakachi))
         .route("/api/graph", post(graph_api))
+        .nest("/api/v1", api::router(access.origins))
         .fallback(asset)
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .layer(middleware::from_fn_with_state(hosts, check_host))
         .with_state(app)
+}
+
+/// 想定外のホスト名へのリクエストを断る。
+///
+/// 悪意のあるサイトが、自分のドメイン名の接続先をこのPCに切り替えて、ブラウザ経由で
+/// 文書を読み取る攻撃(DNSリバインディング)を防ぐ。IPアドレスを直接指定した場合は起こらない。
+async fn check_host(State(hosts): State<Arc<[String]>>, request: Request, next: Next) -> Response {
+    let authority = match request.headers().get(header::HOST) {
+        Some(value) => Authority::try_from(value.as_bytes()).ok(),
+        None => request.uri().authority().cloned(),
+    };
+    let name = authority.as_ref().map_or("", |authority| authority.host());
+    let is_address =
+        name.trim_start_matches('[').trim_end_matches(']').parse::<std::net::IpAddr>().is_ok();
+    if is_address
+        || name.eq_ignore_ascii_case("localhost")
+        || hosts.iter().any(|host| host.eq_ignore_ascii_case(name))
+    {
+        return next.run(request).await;
+    }
+    let detail = format!(
+        "許可していないホスト名です: {name}\n\
+         localhostかIPアドレスで開くか、起動時に--allow-hostで許可してください。"
+    );
+    if request.uri().path().starts_with("/api/v1/") {
+        Problem::new(StatusCode::FORBIDDEN, ProblemCode::HostNotAllowed, detail).into_response()
+    } else {
+        (StatusCode::FORBIDDEN, detail).into_response()
+    }
 }
 
 async fn asset(uri: Uri) -> Response {
@@ -172,6 +245,24 @@ where
 }
 
 impl App {
+    /// 検索結果からグラフを作り、座標を計算する。
+    pub fn place(
+        &self,
+        result: &SearchResult,
+        graph_type: GraphType,
+        layout_type: LayoutType,
+        seed: Option<u32>,
+    ) -> Placement {
+        let vectors: Vec<_> = result.hits.iter().map(|h| h.contribution.clone()).collect();
+        let graph = graph::build(graph_type, &vectors, result.vocabulary);
+        let seed = seed.or(self.seed).unwrap_or_else(|| {
+            // SEは乱数を使わず、MDSは初期値によらず同じ解に収束する
+            if layout_type.is_randomized() { time_seed() } else { 1 }
+        });
+        let points = layout::place(layout_type, &graph, seed);
+        Placement { graph, points, seed }
+    }
+
     pub fn generate(&self, request: GraphRequest) -> Result<GraphResponse, BadRequest> {
         let invalid = |name: &str, value: &str| BadRequest(format!("{name}の値が不正です: {value}"));
         let layout_type = LayoutType::parse(&request.network_type)
@@ -196,19 +287,13 @@ impl App {
             ));
         }
 
-        let vectors: Vec<_> = result.hits.iter().map(|h| h.contribution.clone()).collect();
-        let graph = graph::build(graph_type, &vectors, result.vocabulary);
-        let seed = request.seed.or(self.seed).unwrap_or_else(|| {
-            // SEは乱数を使わず、MDSは初期値によらず同じ解に収束する
-            if layout_type.is_randomized() { time_seed() } else { 1 }
-        });
-        let points = layout::place(layout_type, &graph, seed);
+        let placement = self.place(&result, graph_type, layout_type, request.seed);
 
         let query_name = parse_name(&request.name);
         let nodes: Vec<Node> = result
             .hits
             .iter()
-            .zip(&points)
+            .zip(&placement.points)
             .enumerate()
             .map(|(i, (hit, point))| {
                 let (id, file_name, title) = match hit.document {
@@ -220,11 +305,7 @@ impl App {
                     keyword: hit.keyword.clone(),
                     rank: i,
                     query_similarity: hit.similarity,
-                    contributions: hit
-                        .top_words
-                        .iter()
-                        .map(|(word, share)| Contribution { word: word.clone(), share: *share })
-                        .collect(),
+                    contributions: Contribution::list(hit),
                     id,
                     file_name: file_name.clone(),
                     title: title.clone(),
@@ -235,23 +316,21 @@ impl App {
                 }
             })
             .collect();
-        let mut edges = Vec::new();
-        for (i, row) in graph.iter().enumerate() {
-            for &k in row.iter().filter(|&&k| k > i) {
-                edges.push(Edge {
-                    x1: nodes[i].cx,
-                    y1: nodes[i].cy,
-                    x2: nodes[k].cx,
-                    y2: nodes[k].cy,
-                    similarity: cosine(&vectors[i], &vectors[k]),
-                    source_id: nodes[i].id,
-                    source_file_name: nodes[i].file_name.clone(),
-                    target_id: nodes[k].id,
-                    target_file_name: nodes[k].file_name.clone(),
-                });
-            }
-        }
-        Ok(GraphResponse { edges, nodes, seed })
+        let edges = placement
+            .edges()
+            .map(|(i, k)| Edge {
+                x1: nodes[i].cx,
+                y1: nodes[i].cy,
+                x2: nodes[k].cx,
+                y2: nodes[k].cy,
+                similarity: cosine(&result.hits[i].contribution, &result.hits[k].contribution),
+                source_id: nodes[i].id,
+                source_file_name: nodes[i].file_name.clone(),
+                target_id: nodes[k].id,
+                target_file_name: nodes[k].file_name.clone(),
+            })
+            .collect();
+        Ok(GraphResponse { edges, nodes, seed: placement.seed })
     }
 }
 

@@ -44,6 +44,10 @@ jobs:
             --header 'Content-Type: application/json' \
             --data '{"name":"test","normalText":"スマートフォンの新製品が発売された","networkType":"KK","graphType":"KNN","searchNum":"50"}' \
             | jq --exit-status '.nodes | length == 50'
+          curl --fail --silent --show-error http://localhost:3000/api/v1/search \
+            --header 'Content-Type: application/json' \
+            --data '{"text":"スマートフォンの新製品が発売された","limit":10}' \
+            | jq --exit-status '.results | length == 10'
       - if: failure()
         run: docker compose logs
 

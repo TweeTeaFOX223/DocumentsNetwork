@@ -2,9 +2,11 @@ use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 use std::sync::Arc;
 
+use axum::http::uri::{Authority, Uri};
+use axum::http::HeaderValue;
 use clap::Parser;
 use documents_network::dataset::Dataset;
-use documents_network::server::{router, App};
+use documents_network::server::{router, Access, App};
 use documents_network::tokenizer::Tokenizer;
 
 /// 類似貢献度に基づく文書検索結果の可視化分析ツール
@@ -27,6 +29,34 @@ struct Args {
     /// 起動時にブラウザを開かない
     #[arg(long)]
     no_open: bool,
+    /// IPアドレスとlocalhostのほかに、URLのホスト名として許可する名前(例: my-pc)。
+    /// 複数ある場合は繰り返し指定する
+    #[arg(long, value_name = "HOST", value_parser = parse_host)]
+    allow_host: Vec<String>,
+    /// 外部アプリ向けのAPI(/api/v1)を、ブラウザから呼び出せるようにするサイト
+    /// (例: https://example.com)。複数ある場合は繰り返し指定する
+    #[arg(long, value_name = "ORIGIN", value_parser = parse_origin)]
+    allow_origin: Vec<HeaderValue>,
+}
+
+fn parse_host(value: &str) -> Result<String, String> {
+    match value.parse::<Authority>() {
+        Ok(authority) if authority.host() == value => Ok(value.to_owned()),
+        _ => Err("http://やポート番号を付けずに、ホスト名だけを指定してください".to_owned()),
+    }
+}
+
+fn parse_origin(value: &str) -> Result<HeaderValue, String> {
+    let value = value.to_ascii_lowercase();
+    let is_origin = value.parse::<Uri>().is_ok_and(|uri| {
+        // パスや末尾の「/」が付いていると、ブラウザが送る値と一致しない
+        matches!(uri.scheme_str(), Some(scheme @ ("http" | "https"))
+            if uri.authority().is_some_and(|a| value == format!("{scheme}://{a}")))
+    });
+    is_origin
+        .then(|| HeaderValue::from_str(&value).ok())
+        .flatten()
+        .ok_or_else(|| "https://example.comのように、パスと末尾の「/」を付けずに指定してください".to_owned())
 }
 
 #[tokio::main]
@@ -66,7 +96,8 @@ async fn run(args: Args) -> Result<(), String> {
         open_browser(&url);
     }
     let app = Arc::new(App { dataset, tokenizer, seed: args.seed });
-    axum::serve(listener, router(app)).await.map_err(|e| e.to_string())
+    let access = Access { hosts: args.allow_host, origins: args.allow_origin };
+    axum::serve(listener, router(app, access)).await.map_err(|e| e.to_string())
 }
 
 fn default_data_directory() -> PathBuf {
