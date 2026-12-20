@@ -4,16 +4,16 @@
 
 単なる類似度スコアによる順位付けにとどまらず、「**どの単語がどれくらいクエリとの類似に貢献しているか**」を単語ごとに数値化した**類似貢献度ベクトル**を用いて文書間のグラフを構成します。各文書には貢献度が最も高い単語が**説明語**として付与され、同じ説明語を持つ文書グループは同じ色で表示されるため、検索結果全体が「どんなテーマの文書が多いか」「どんなキーワードで似ているか」を一目で把握できます。
 <p align="center">
-  <img  alt="DocumentsNetwork Screenshot" src="https://raw.githubusercontent.com/TweeTeaFOX223/DocumentsNetwork/refs/heads/fix1/0_thesis/app_image1.png">
+  <img alt="ネットワーク図と、選択した文書が似ている理由を表示した画面" src="0_thesis/app_screen_main.png">
 </p>
 <p align="center">
   <img width="852" alt="DocumentsNetwork Screenshot" src="https://github.com/user-attachments/assets/90f927b4-236b-4c8e-836f-0d89f81fcbb8">
 </p>  
 <p align="center">
-  <img  alt="DocumentsNetwork Screenshot" src="https://raw.githubusercontent.com/TweeTeaFOX223/DocumentsNetwork/refs/heads/fix1/0_thesis/app_image1_2.png">
+  <img alt="可視化の品質の評価と、比較散布図の画面" src="0_thesis/app_screen_quality.png">
 </p>
 <p align="center">
-  <img  alt="DocumentsNetwork Screenshot" src="https://raw.githubusercontent.com/TweeTeaFOX223/DocumentsNetwork/refs/heads/fix1/0_thesis/app_image1_3.png">
+  <img alt="アプリのシーケンス図" src="0_thesis/app_screen_sequence.png">
 </p>
 
 ---
@@ -603,10 +603,7 @@ curl -X POST "http://localhost:3000/api/graph" \
 
 ### 通信ログ機能（client）
 <p align="center">
-  <img  alt="DocumentsNetwork Screenshot" src="https://raw.githubusercontent.com/TweeTeaFOX223/DocumentsNetwork/refs/heads/fix1/0_thesis/app_image2.png">
-</p>
-<p align="center">
-  <img  alt="DocumentsNetwork Screenshot" src="https://raw.githubusercontent.com/TweeTeaFOX223/DocumentsNetwork/refs/heads/fix1/0_thesis/app_image3.png">
+  <img alt="通信ログと、全設定の実験ボタンの画面" src="0_thesis/app_screen_log.png">
 </p>
 
 グラフの下の「ログ・実験」タブでは、送受信データと生成情報を確認・保存できます。

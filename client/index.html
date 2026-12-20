@@ -1235,7 +1235,7 @@
                     <button id="close-architecture-guide" class="ui button" type="button">閉じる</button>
                 </div>
                 <div class="architecture-modal-note">
-                    このアプリは、クエリ文書の分かち書き、類似文書検索・構成グラフ生成・可視化座標計算を1つのサーバー（documents-network）で行い、最後に client がネットワーク図と評価結果を表示する構成です。
+                    クエリ文書の分かち書き、類似文書の検索、構成グラフの作成、座標の計算は、1つのサーバー（documents-network）が行います。ネットワーク図の表示と品質の評価は、画面（ブラウザ）が行います。
                 </div>
                 <div class="architecture-mermaid-block">
                     <div class="quality-section-title">シーケンス図</div>
@@ -1245,10 +1245,11 @@
                     <section class="architecture-detail-card">
                         <h4>各部分の役割</h4>
                         <ul>
-                            <li><strong>client</strong>: クエリ文書の入力、配置方法・グラフの種類・検索件数の選択、グラフ描画、文書詳細表示、通信ログ、定量評価表示を担当します。</li>
-                            <li><strong>分かち書き（/api/wakachi）</strong>: `normalText` を前処理し、内蔵の IPADIC 辞書により `wakachiText` を生成します。</li>
-                            <li><strong>グラフ生成（/api/graph）</strong>: クエリとデータセットを比較し、類似文書集合の決定、類似貢献度計算、構成グラフ生成、可視化座標計算、JSON レスポンス出力を行います。</li>
-                            <li><strong>0_data / 索引</strong>: 起動時に `uid.txt`、`doc.txt`、`wakachi.txt` を読み込み、索引をメモリ上に保持します。`wakachi.txt` がなければ `doc.txt` から生成します。</li>
+                            <li><strong>画面（ブラウザ）</strong>: クエリ文書の入力、設定の選択、ネットワーク図の表示、本文の検索、似ている理由の表示、通信ログの記録、品質の評価を行います。</li>
+                            <li><strong>分かち書き（<code>/api/wakachi</code>）</strong>: クエリ文書を前処理し、内蔵の IPADIC 辞書で単語に分けます。</li>
+                            <li><strong>グラフ生成（<code>/api/graph</code>）</strong>: 索引で見つけた類似文書から構成グラフを作り、座標を計算して JSON で返します。</li>
+                            <li><strong>索引</strong>: 起動時に <code>0_data</code> の <code>uid.txt</code>、<code>doc.txt</code>、<code>wakachi.txt</code> から作り、メモリ上に保持します。類似文書の検索と、類似貢献度の計算を行います。<code>wakachi.txt</code> がなければ <code>doc.txt</code> から生成します。</li>
+                            <li><strong>外部アプリ向けのAPI（<code>/api/v1</code>）</strong>: 同じ索引と計算を、ほかのアプリから使うための入口です。この画面では使いません。分かち書きもまとめて行うため、1回の呼び出しで結果が返ります。</li>
                         </ul>
                     </section>
                     <section class="architecture-detail-card">
@@ -1258,7 +1259,7 @@
                             <li><strong>グラフの種類</strong>では KNN / MST / HML により、どの文書対をエッジで結ぶかを決めます。</li>
                             <li><strong>配置方法</strong>では SE / MDS / CE / KK により、ノードを 2 次元平面へ配置します。</li>
                             <li>説明語ごとのカテゴリ色、ノード位置、エッジ構造を同時に見ることで、検索結果全体の類似構造と局所的な文書群を把握しやすくしています。</li>
-                            <li>可視化品質は `cv`（エッジ長の変動係数）と `on`（ノード重なり指標）で定量評価し、複数手法の比較も client 上で確認できます。</li>
+                            <li>可視化品質は <code>cv</code>（エッジ長の変動係数）と <code>on</code>（重なっているノードの組の数）で定量評価し、複数手法の比較も画面上で確認できます。</li>
                         </ul>
                     </section>
                 </div>
@@ -3613,21 +3614,34 @@
 sequenceDiagram
     autonumber
     actor U as 利用者
-    participant C as client
-    participant M as 分かち書き(/api/wakachi)
-    participant A as グラフ生成(/api/graph)
-    participant D as 索引(メモリ上の0_data)
+    participant C as 画面(ブラウザ)
+    box rgb(238, 243, 248) documents-network（1つのサーバー）
+        participant M as 分かち書き<br/>/api/wakachi
+        participant A as グラフ生成<br/>/api/graph
+        participant D as 索引<br/>(メモリ上)
+    end
 
+    Note over M,D: 起動時
+    D->>D: 0_data を読み込み、<br/>索引を作成
+
+    Note over U,D: グラフの生成
     U->>C: クエリ文書を入力し、配置方法・グラフの種類・検索件数を選択
-    C->>M: normalText を送信
-    M-->>C: wakachiText を返却
-    C->>A: name / normalText / wakachiText / networkType / graphType / searchNum を送信
-    A->>D: 類似文書検索・類似貢献度計算・構成グラフ生成
-    D-->>A: 類似文書集合 / グラフ構造 / 座標計算結果
-    A-->>C: JSON response（nodes / edges / similarity）
-    C->>C: SVGネットワーク図描画・カテゴリ表示・文書詳細表示
-    C->>C: cv / on を計算し、定量評価パネル・比較散布図を更新
+    C->>M: text(クエリ文書の原文)
+    M-->>C: wakachiSentence(単語に分けた文章)
+    C->>A: name / normalText / wakachiText / networkType / graphType / searchNum
+    A->>D: 単語に分けたクエリ文書と検索件数
+    D->>D: 類似文書を検索し、<br/>類似貢献度を計算
+    D-->>A: 類似文書・類似度・類似貢献度
+    A->>A: 構成グラフ(KNN / MST / HML)を作成
+    A->>A: 座標(SE / MDS / CE / KK)を計算
+    A-->>C: nodes(座標・説明語・順位・類似度・貢献の大きい単語・本文)<br/>edges(つながりと類似度) / seed
+    C->>C: ネットワーク図・凡例・検索結果の一覧を表示
+    C->>C: cv と on を計算し、評価と比較散布図を更新
     C-->>U: 可視化結果を表示
+
+    Note over U,C: 生成後の操作(サーバーとは通信しない)
+    U->>C: ノードや文書の選択、凡例の選択、本文の検索
+    C-->>U: 該当する文書の強調、似ている理由・つながる文書・本文の表示
                 `.trim();
 
                 mermaid.initialize({
