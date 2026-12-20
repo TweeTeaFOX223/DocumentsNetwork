@@ -74,6 +74,11 @@ struct GraphRequest {
     graph: GraphType,
     /// 初期配置の乱数の種。同じ条件で同じ値を指定すると、同じ配置になる
     seed: Option<u32>,
+    /// 配置後にノードの重なりを取り除くかどうか(論文にない追加の処理)。半径はクエリ文書を12、
+    /// ほかの文書を6として扱う
+    #[serde(default)]
+    #[schema(default = false)]
+    remove_overlaps: bool,
 }
 
 fn default_limit() -> usize {
@@ -380,7 +385,13 @@ async fn graph(
                 "共通する単語を持つ文書がないため、グラフを作れません。",
             ));
         }
-        let placement = app.place(&result, request.graph, request.layout, request.seed);
+        let placement = app.place(
+            &result,
+            request.graph,
+            request.layout,
+            request.seed,
+            request.remove_overlaps,
+        );
         let mut nodes = result.hits.iter().zip(&placement.points);
         let (first, &[x, y]) = nodes.next().expect("2件以上あることを確認済み");
         let edges = placement

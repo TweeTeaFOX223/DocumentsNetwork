@@ -136,18 +136,29 @@ async fn グラフは検索と同じ結果に座標と線を加える() {
 
 #[tokio::test]
 async fn 画面用のapiと同じ計算結果になる() {
-    for (layout, graph) in [("KK", "KNN"), ("SE", "MST"), ("MDS", "HML"), ("CE", "KNN")] {
+    let cases = [
+        ("KK", "KNN", false),
+        ("SE", "MST", false),
+        ("MDS", "HML", false),
+        ("CE", "KNN", false),
+        ("KK", "MKNN", false),
+        ("SE", "KNN", true),
+    ];
+    for (layout, graph, remove) in cases {
         let old = post(
             "/api/graph",
             json!({
                 "name": "1 a.txt", "normalText": "犬が走る", "networkType": layout,
-                "graphType": graph, "searchNum": "10", "seed": 7
+                "graphType": graph, "searchNum": "10", "seed": 7, "removeOverlaps": remove
             }),
         )
         .await;
         let new = post(
             "/api/v1/graph",
-            json!({ "text": "犬が走る", "limit": 9, "layout": layout, "graph": graph, "seed": 7 }),
+            json!({
+                "text": "犬が走る", "limit": 9, "layout": layout, "graph": graph, "seed": 7,
+                "removeOverlaps": remove
+            }),
         )
         .await;
         let old_points: Vec<_> =

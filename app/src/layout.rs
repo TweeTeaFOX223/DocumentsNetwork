@@ -11,6 +11,9 @@ use crate::rng::Rng;
 
 pub const WIDTH: f64 = 1600.0;
 pub const HEIGHT: f64 = 700.0;
+/// 画面で表示するノードの半径。クエリ文書と、それ以外の文書。`on`の計算にも使う
+pub const QUERY_RADIUS: u32 = 12;
+pub const RADIUS: u32 = 6;
 
 /// 反復の上限。C版と同じ値。
 const MAX_UPDATES: usize = 10_000_000;
@@ -69,6 +72,92 @@ pub fn place(kind: LayoutType, graph: &Graph, seed: u32) -> Vec<Point> {
         }
     }
     fit(circle(graph.len()))
+}
+
+/// 検索結果の`rank`番目(0はクエリ文書)のノードの半径。
+pub fn radius(rank: usize) -> u32 {
+    if rank == 0 { QUERY_RADIUS } else { RADIUS }
+}
+
+/// 重なっているノードの組の数(論文の評価項目`on`)。中心間の距離が半径の和以下なら重なりとする。
+pub fn overlaps(points: &[Point]) -> usize {
+    let mut count = 0;
+    for i in 0..points.len() {
+        for j in i + 1..points.len() {
+            let (_, squared) = difference(points[i], points[j]);
+            let limit = f64::from(radius(i) + radius(j));
+            if squared <= limit * limit {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+/// 配置後に、ノードの重なりを取り除く(論文にない追加の処理)。
+///
+/// PRISM(Gansner, Hu 2010)の考え方で、重なっている組には重ならない距離を、それ以外の組には
+/// 今の距離を目標にしたストレスを小さくし、元の配置の位置関係をできるだけ保ったまま広げる。
+/// ノード数が少ないため、PRISMの近接グラフの代わりに全組を使う。描画領域に収め直すと
+/// 縮んで再び重なることがあるため、重なりがなくなるまで繰り返す。
+pub fn remove_overlaps(points: Vec<Point>) -> Vec<Point> {
+    const ROUNDS: usize = 30;
+    const EPOCHS: usize = 15;
+    /// 重なりを解くときの、半径の和に対する余裕
+    const MARGIN: f64 = 1.15;
+    let n = points.len();
+    let mut points = points;
+    let mut best = (overlaps(&points), points.clone());
+    let mut rng = Rng::new(1);
+    for _ in 0..ROUNDS {
+        if best.0 == 0 {
+            break;
+        }
+        let mut terms = Vec::with_capacity(n * n.saturating_sub(1) / 2);
+        for i in 0..n {
+            for j in i + 1..n {
+                let (_, squared) = difference(points[i], points[j]);
+                let current = squared.sqrt();
+                let need = f64::from(radius(i) + radius(j)) * MARGIN;
+                terms.push((i, j, current.max(need)));
+            }
+        }
+        // 同じ座標のノードは離す方向が決まらないため、少しずらす
+        for p in &mut points {
+            p[0] += (f64::from(rng.next() % 1000) / 1000.0 - 0.5) * 1e-3;
+            p[1] += (f64::from(rng.next() % 1000) / 1000.0 - 0.5) * 1e-3;
+        }
+        let w_min = terms.iter().map(|t| 1.0 / (t.2 * t.2)).fold(f64::INFINITY, f64::min);
+        let w_max = terms.iter().map(|t| 1.0 / (t.2 * t.2)).fold(0.0, f64::max);
+        let (eta_max, eta_min) = (1.0 / w_min, 0.1 / w_max);
+        let decay = (eta_max / eta_min).ln() / (EPOCHS - 1) as f64;
+        for epoch in 0..EPOCHS {
+            let eta = eta_max * (-decay * epoch as f64).exp();
+            for k in (1..terms.len()).rev() {
+                let r = ((rng.next() << 15) | rng.next()) as usize % (k + 1);
+                terms.swap(k, r);
+            }
+            for &(i, j, target) in &terms {
+                let (d, squared) = difference(points[i], points[j]);
+                let length = squared.sqrt();
+                if length < 1e-12 {
+                    continue;
+                }
+                let mu = (eta / (target * target)).min(1.0);
+                let shift = mu * (length - target) / length / 2.0;
+                for h in 0..2 {
+                    points[i][h] -= shift * d[h];
+                    points[j][h] += shift * d[h];
+                }
+            }
+        }
+        points = fit(points);
+        let count = overlaps(&points);
+        if count < best.0 {
+            best = (count, points.clone());
+        }
+    }
+    best.1
 }
 
 /// 配置を計算できなかった場合の代替。
@@ -443,6 +532,42 @@ impl Energy for Spring {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 重なりの数は半径の和以下の組を数える() {
+        // クエリ文書(0番)の半径は12、ほかは6
+        let points = [[0.0, 0.0], [18.0, 0.0], [18.0, 12.0], [100.0, 100.0]];
+        assert_eq!(overlaps(&points), 2);
+    }
+
+    #[test]
+    fn 重なりを取り除いても位置関係をおおむね保つ() {
+        // 左右2つの塊に、それぞれ30ノードを狭い範囲へ詰め込む
+        let mut rng = Rng::new(3);
+        let mut jitter = || f64::from(rng.next() % 1000) / 1000.0 * 20.0;
+        let points: Vec<Point> = (0..60)
+            .map(|i| {
+                let x = if i < 30 { 200.0 } else { 1400.0 };
+                [x + jitter(), 350.0 + jitter()]
+            })
+            .collect();
+        assert!(overlaps(&points) > 100);
+        let moved = remove_overlaps(points.clone());
+        assert_eq!(overlaps(&moved), 0);
+        for p in &moved {
+            assert!((0.0..=WIDTH).contains(&p[0]) && (0.0..=HEIGHT).contains(&p[1]));
+        }
+        // 左の塊はすべて、右の塊のどのノードよりも左にある
+        let left = moved[..30].iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max);
+        let right = moved[30..].iter().map(|p| p[0]).fold(f64::INFINITY, f64::min);
+        assert!(left < right, "{left} {right}");
+    }
+
+    #[test]
+    fn 重なりがなければ配置を変えない() {
+        let points = vec![[16.0, 7.0], [800.0, 350.0], [1584.0, 693.0]];
+        assert_eq!(remove_overlaps(points.clone()), points);
+    }
 
     #[test]
     fn スペクトラル法は一本道のグラフで理論解と一致する() {

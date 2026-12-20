@@ -14,6 +14,7 @@ fn request(text: &str) -> GraphRequest {
         graph_type: "KNN".to_owned(),
         search_num: "10".to_owned(),
         seed: Some(1),
+        remove_overlaps: false,
     }
 }
 
@@ -48,13 +49,16 @@ fn 順位と類似度と貢献の大きい単語を返す() {
 fn すべての手法で座標が描画領域に収まる() {
     let app = app();
     for network_type in ["SE", "MDS", "CE", "KK"] {
-        for graph_type in ["KNN", "MST", "HML"] {
-            for search_num in ["2", "3", "10"] {
+        for graph_type in ["KNN", "MST", "HML", "MKNN"] {
+            for (search_num, remove_overlaps) in
+                [("2", false), ("3", false), ("10", false), ("3", true), ("10", true)]
+            {
                 let response = app
                     .generate(GraphRequest {
                         network_type: network_type.to_owned(),
                         graph_type: graph_type.to_owned(),
                         search_num: search_num.to_owned(),
+                        remove_overlaps,
                         ..request("犬が公園で走る")
                     })
                     .unwrap();

@@ -19,6 +19,8 @@ pub enum GraphType {
     Mst,
     /// MST-hML法
     Hml,
+    /// 相互K近傍＋最小全域木(論文にない追加の手法)
+    Mknn,
 }
 
 impl GraphType {
@@ -27,6 +29,7 @@ impl GraphType {
             "KNN" => Some(Self::Knn),
             "MST" => Some(Self::Mst),
             "HML" => Some(Self::Hml),
+            "MKNN" => Some(Self::Mknn),
             _ => None,
         }
     }
@@ -39,6 +42,7 @@ pub fn build(kind: GraphType, vectors: &[Vector], vocabulary: usize) -> Graph {
         GraphType::Knn => knn(&similarity),
         GraphType::Mst => mst(&similarity),
         GraphType::Hml => hml(vectors, vocabulary, &similarity),
+        GraphType::Mknn => mutual_knn(&similarity),
     }
 }
 
@@ -168,6 +172,37 @@ fn mst(distance: &[Vec<f64>]) -> Graph {
     graph
 }
 
+/// 相互K近傍で選ぶ近傍の数。100件・60クエリで、10では線の数がK最近傍法と同程度になり、
+/// 5の方がKKでのcvが小さかった。
+pub const MUTUAL_K: usize = 5;
+
+/// 相互K近傍グラフに最小全域木を重ねる。
+///
+/// 互いに近い順で上位`MUTUAL_K`件に入る組だけを結ぶと、似ている文書のまとまりが分かれて
+/// 見える一方、全体がつながらないことがある。そこで最小全域木の辺を加えて連結にする。
+/// 近さが同じ場合は番号の小さいノードを先に選ぶ。
+fn mutual_knn(distance: &[Vec<f64>]) -> Graph {
+    let n = distance.len();
+    let nearest: Vec<Vec<usize>> = (0..n)
+        .map(|i| {
+            let mut order: Vec<usize> = (0..n).filter(|&j| j != i).collect();
+            order.sort_by(|&a, &b| distance[i][a].total_cmp(&distance[i][b]));
+            order.truncate(MUTUAL_K);
+            order
+        })
+        .collect();
+    let mut graph = mst(distance);
+    for i in 0..n {
+        for &j in &nearest[i] {
+            if j > i && nearest[j].contains(&i) && !graph[i].contains(&j) {
+                graph[i].push(j);
+                graph[j].push(i);
+            }
+        }
+    }
+    graph
+}
+
 /// MST-hML。最小全域木に含まれない組のうち、類似度が高い順にノード数-1本を加える。
 ///
 /// C版は最小全域木に含まれる組の分だけ未初期化の要素を並べ替えに混ぜていた。
@@ -201,4 +236,36 @@ fn hml(vectors: &[Vector], vocabulary: usize, distance: &[Vec<f64>]) -> Graph {
         graph[j].push(i);
     }
     graph
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 相互k近傍グラフは最小全域木を含み全体がつながる() {
+        // 直線上に並ぶ点。両端の塊は互いに近傍に入らない
+        let x: [f64; 12] = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 50.0, 51.0, 52.0, 53.0, 54.0, 55.0];
+        let distance: Vec<Vec<f64>> =
+            x.iter().map(|a| x.iter().map(|b| (a - b).abs()).collect()).collect();
+        let graph = mutual_knn(&distance);
+        assert!(is_connected(&graph));
+        let tree = mst(&distance);
+        for (i, row) in tree.iter().enumerate() {
+            assert!(row.iter().all(|j| graph[i].contains(j)), "最小全域木の辺を含む");
+        }
+        // 塊どうしをつなぐ線は、最小全域木の1本(5番と6番)だけ
+        let bridges: usize = (0..6).map(|i| graph[i].iter().filter(|&&j| j >= 6).count()).sum();
+        assert_eq!(bridges, 1);
+        assert!(graph[5].contains(&6));
+        // 相互近傍の線は対称に入り、重複しない
+        for (i, row) in graph.iter().enumerate() {
+            assert!(row.iter().all(|&j| graph[j].contains(&i)));
+            let mut sorted = row.clone();
+            sorted.sort_unstable();
+            sorted.dedup();
+            assert_eq!(sorted.len(), row.len());
+        }
+        assert!(graph.iter().map(Vec::len).sum::<usize>() / 2 > tree.len() - 1);
+    }
 }

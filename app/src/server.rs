@@ -81,6 +81,9 @@ pub struct GraphRequest {
     pub graph_type: String,
     pub search_num: String,
     pub seed: Option<u32>,
+    /// 配置後にノードの重なりを取り除くかどうか(論文にない追加の処理)
+    #[serde(default)]
+    pub remove_overlaps: bool,
 }
 
 #[derive(Serialize)]
@@ -357,6 +360,7 @@ impl App {
         graph_type: GraphType,
         layout_type: LayoutType,
         seed: Option<u32>,
+        remove_overlaps: bool,
     ) -> Placement {
         let vectors: Vec<_> = result.hits.iter().map(|h| h.contribution.clone()).collect();
         let graph = graph::build(graph_type, &vectors, result.vocabulary);
@@ -364,7 +368,10 @@ impl App {
             // SEは乱数を使わず、MDSは初期値によらず同じ解に収束する
             if layout_type.is_randomized() { time_seed() } else { 1 }
         });
-        let points = layout::place(layout_type, &graph, seed);
+        let mut points = layout::place(layout_type, &graph, seed);
+        if remove_overlaps {
+            points = layout::remove_overlaps(points);
+        }
         Placement { graph, points, seed }
     }
 
@@ -392,7 +399,8 @@ impl App {
             ));
         }
 
-        let placement = self.place(&result, graph_type, layout_type, request.seed);
+        let placement =
+            self.place(&result, graph_type, layout_type, request.seed, request.remove_overlaps);
 
         let query_name = parse_name(&request.name);
         let nodes: Vec<Node> = result
@@ -416,7 +424,7 @@ impl App {
                     title: title.clone(),
                     cx: point[0],
                     cy: point[1],
-                    r: if i == 0 { 12 } else { 6 },
+                    r: layout::radius(i),
                     color: color(hit.group),
                 }
             })

@@ -156,6 +156,15 @@
                 font-size: 12px;
                 font-weight: 700;
             }
+            .option-item.is-separated {
+                margin-top: 4px;
+                padding-top: 4px;
+                border-top: 1px solid #e3e8ee;
+            }
+            .option-badge.is-extra {
+                background: #f3ead6;
+                color: #5f4708;
+            }
             .option-note {
                 margin: 2px 0 0 0;
                 font-size: 12px;
@@ -935,6 +944,12 @@
                 margin-bottom: 10px;
                 line-height: 1.5;
             }
+            .quality-panel-note.is-warning {
+                padding: 8px 10px;
+                border-left: 4px solid #b7791f;
+                background: #fdf6e7;
+                color: #4a3a12;
+            }
             .quality-section {
                 border: 1px solid #d3dbe4;
                 border-radius: 8px;
@@ -1174,6 +1189,7 @@
                         <label class="option-item"><input type="radio" name="visual" value="CE">クロスエントロピー法(CE)</label>
                         <label class="option-item"><input type="radio" name="visual" value="MDS">多次元尺度法(MDS)</label>
                         <label class="option-item"><input type="radio" name="visual" value="SE">スペクトラル法(SE)</label>
+                        <label class="option-item is-separated"><input type="checkbox" id="remove-overlaps">配置後に重なりを除去 <span class="option-badge is-extra">論文外</span></label>
                     </div>
                 </fieldset>
                 <fieldset class="option-group">
@@ -1182,8 +1198,10 @@
                         <label class="option-item"><input type="radio" name="graph" value="KNN" checked>K最近傍法(KNN) <span class="option-badge">推奨</span></label>
                         <label class="option-item"><input type="radio" name="graph" value="MST">最小全域法(MST)</label>
                         <label class="option-item"><input type="radio" name="graph" value="HML">MST-hML法(HML)</label>
+                        <label class="option-item"><input type="radio" name="graph" value="MKNN">相互K近傍＋MST(MKNN) <span class="option-badge is-extra">論文外</span></label>
                     </div>
                 </fieldset>
+
                 <fieldset class="option-group">
                     <legend class="form-heading">検索件数（推奨は100件）</legend>
                     <div class="option-list is-row">
@@ -1258,8 +1276,8 @@
                         <h4>研究内容の要点</h4>
                         <ul>
                             <li>文書同士が「どの説明語の観点で類似しているか」を類似貢献度ベクトルとして表し、その構造をネットワーク図で可視化します。</li>
-                            <li><strong>グラフの種類</strong>では KNN / MST / HML により、どの文書対をエッジで結ぶかを決めます。</li>
-                            <li><strong>配置方法</strong>では SE / MDS / CE / KK により、ノードを 2 次元平面へ配置します。</li>
+                            <li><strong>グラフの種類</strong>では KNN / MST / HML により、どの文書対をエッジで結ぶかを決めます。論文にない追加の選択肢として、相互K近傍＋MST（MKNN）もあります。</li>
+                            <li><strong>配置方法</strong>では SE / MDS / CE / KK により、ノードを 2 次元平面へ配置します。論文にない追加の処理として、配置後にノードの重なりを取り除くこともできます。</li>
                             <li>説明語ごとのカテゴリ色、ノード位置、エッジ構造を同時に見ることで、検索結果全体の類似構造と局所的な文書群を把握しやすくしています。</li>
                             <li>可視化品質は <code>cv</code>（エッジ長の変動係数）と <code>on</code>（重なっているノードの組の数）で定量評価し、複数手法の比較も画面上で確認できます。</li>
                         </ul>
@@ -1387,7 +1405,8 @@
             const graphLabelMap = {
                 MST: "最小全域法(MST)",
                 KNN: "K最近傍法(KNN)",
-                HML: "MST-hML法(HML)"
+                HML: "MST-hML法(HML)",
+                MKNN: "相互K近傍＋MST(MKNN)"
             };
 
             // ボックス id
@@ -1759,11 +1778,15 @@
                     return;
                 }
 
-                const shouldStart = window.confirm("これは実験用機能です。この作業には時間がかかります。");
+                const removeOverlaps = document.querySelector("#remove-overlaps").checked;
+                const shouldStart = window.confirm(
+                    "これは実験用機能です。この作業には時間がかかります。" +
+                    (removeOverlaps ? "\n「配置後にノードの重なりを取り除く」が選ばれているため、すべての組み合わせで重なりを取り除きます。" : "")
+                );
                 if (!shouldStart) return;
 
                 const visuals = ["SE", "MDS", "CE", "KK"];
-                const graphs = ["MST", "KNN", "HML"];
+                const graphs = ["MST", "KNN", "HML", "MKNN"];
                 const searches = ["50", "100", "150", "200"];
                 const total = visuals.length * graphs.length * searches.length;
 
@@ -1791,7 +1814,7 @@
                                 if (experimentCancelRequested) {
                                     throw new Error("EXPERIMENT_CANCELLED");
                                 }
-                                const option = { visual, graph, search };
+                                const option = { visual, graph, search, removeOverlaps };
                                 networkOption = option;
                                 const comboStart = performance.now();
                                 const result = await generateNetWork(uploadDocument, option);
@@ -1810,6 +1833,7 @@
                                     visual: visualLabel,
                                     graph: graphLabel,
                                     search: `${option.search}件`,
+                                    removeOverlaps,
                                     elapsedMs: Math.round(comboMs),
                                     elapsedSeconds: comboSec,
                                     experimentProgress: {
@@ -1819,7 +1843,7 @@
                                 });
 
                                 const dirStamp = getNowTokyoFileStamp();
-                                const dirName = `${visual}_${graph}_${search}件_${dirStamp}`;
+                                const dirName = `${visual}_${graph}_${search}件${removeOverlaps ? "_重なり除去" : ""}_${dirStamp}`;
                                 const dir = zip.folder(dirName);
                                 dir.file("request-response-log.json", JSON.stringify(result.logRecord, null, 2));
 
@@ -2190,6 +2214,9 @@
                     ? JSON.stringify(categorySummary, null, 2)
                     : "(まだありません)";
                 const latestMetrics = latest ? getVisualizationQualityMetrics(latest.response) : null;
+                const overlapRemovedNote = latest?.request?.removeOverlaps
+                    ? `<div class="quality-panel-note is-warning">このグラフは、配置後にノードの重なりを取り除いています（論文外の処理）。on はほぼ0になるため、配置方法どうしの比較には、取り除かない結果を使ってください。</div>`
+                    : "";
                 const qualitySeries = getQualitySeriesFromLogs(requestLogs);
                 const qualityPanelHtml = latestMetrics
                     ? `
@@ -2198,6 +2225,7 @@
                             <div class="quality-panel-note">
                                 論文に基づき、評価項目1はエッジ長の変動係数（cv）、評価項目2はノード重なりペア数（on）で算出しています。
                             </div>
+                            ${overlapRemovedNote}
                             <div class="quality-section">
                                 <div class="quality-section-title">生成中のグラフの定量評価</div>
                                 <div class="quality-section-note">現在表示している 1 件のグラフについて、cv と on を算出しています。</div>
@@ -2225,6 +2253,27 @@
                                         <div class="quality-metric-value">${latestMetrics.nodeCount} / ${latestMetrics.edgeCount}</div>
                                         <div class="quality-metric-sub">ノード数 / エッジ数</div>
                                         <div class="quality-metric-sub">今回の評価対象に含まれるノード数とエッジ数です。</div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="quality-section">
+                                <div class="quality-section-title">参考指標（論文外）</div>
+                                <div class="quality-section-note">論文の評価項目ではありません。大規模なグラフの配置でよく使われる指標で、cv と on とは別の観点から配置を確かめるために表示しています。</div>
+                                <div class="quality-metric-grid">
+                                    <div class="quality-metric-card">
+                                        <div class="quality-metric-label">ストレス</div>
+                                        <div class="quality-metric-value">${formatQualityValue(latestMetrics.stress, 3)}</div>
+                                        <div class="quality-metric-sub">0に近いほど、グラフ上の距離（たどるエッジの本数）を配置上の距離で保っています。</div>
+                                    </div>
+                                    <div class="quality-metric-card">
+                                        <div class="quality-metric-label">近傍の保存率</div>
+                                        <div class="quality-metric-value">${formatQualityValue(latestMetrics.neighborhood, 3)}</div>
+                                        <div class="quality-metric-sub">1に近いほど、エッジで結ばれたノードが配置上でも近くにあります。</div>
+                                    </div>
+                                    <div class="quality-metric-card">
+                                        <div class="quality-metric-label">エッジの交差数</div>
+                                        <div class="quality-metric-value">${latestMetrics.crossings}</div>
+                                        <div class="quality-metric-sub">少ないほど、エッジをたどりやすい配置です。</div>
                                     </div>
                                 </div>
                             </div>
@@ -2346,7 +2395,8 @@
                     wakachiText: uploadDocument.wakachiText,
                     networkType: option.visual,
                     graphType: option.graph,
-                    searchNum: option.search
+                    searchNum: option.search,
+                    removeOverlaps: option.removeOverlaps === true
                 };
                 const logRecord = createLogRecord(requestPayload);
                 let responseReceived = false;
@@ -3630,15 +3680,15 @@ sequenceDiagram
     U->>C: クエリ文書を入力し、配置方法・グラフの種類・検索件数を選択
     C->>M: text(クエリ文書の原文)
     M-->>C: wakachiSentence(単語に分けた文章)
-    C->>A: name / normalText / wakachiText / networkType / graphType / searchNum
+    C->>A: name / normalText / wakachiText / networkType / graphType / searchNum / removeOverlaps
     A->>D: 単語に分けたクエリ文書と検索件数
     D->>D: 類似文書を検索し、<br/>類似貢献度を計算
     D-->>A: 類似文書・類似度・類似貢献度
-    A->>A: 構成グラフ(KNN / MST / HML)を作成
-    A->>A: 座標(SE / MDS / CE / KK)を計算
+    A->>A: 構成グラフ(KNN / MST / HML / MKNN)を作成
+    A->>A: 座標(SE / MDS / CE / KK)を計算し、<br/>指定があれば重なりを取り除く
     A-->>C: nodes(座標・説明語・順位・類似度・貢献の大きい単語・本文)<br/>edges(つながりと類似度) / seed
     C->>C: ネットワーク図・凡例・検索結果の一覧を表示
-    C->>C: cv と on を計算し、評価と比較散布図を更新
+    C->>C: cv と on(と論文外の参考指標)を計算し、<br/>評価と比較散布図を更新
     C-->>U: 可視化結果を表示
 
     Note over U,C: 生成後の操作(サーバーとは通信しない)
@@ -3749,7 +3799,8 @@ sequenceDiagram
                 networkOption = {
                     visual : document.querySelector('input[name="visual"]:checked').value,
                     graph  : document.querySelector('input[name="graph"]:checked').value,
-                    search : document.querySelector('input[name="num-k"]:checked').value
+                    search : document.querySelector('input[name="num-k"]:checked').value,
+                    removeOverlaps: document.querySelector("#remove-overlaps").checked
                 }
 
                 setGenerating(true);
@@ -3776,7 +3827,8 @@ sequenceDiagram
                         wakachiText: uploadDocument.wakachiText,
                         networkType: networkOption.visual,
                         graphType: networkOption.graph,
-                        searchNum: networkOption.search
+                        searchNum: networkOption.search,
+                        removeOverlaps: networkOption.removeOverlaps
                     };
                     const validationResult = validateUploadDocument(uploadDocument, requestPayload);
                     if (!validationResult.valid) {
@@ -3799,14 +3851,16 @@ sequenceDiagram
                         fileName: query.name,
                         visual: networkOption.visual,
                         graph: networkOption.graph,
-                        search: `${networkOption.search}件`
+                        search: `${networkOption.search}件${networkOption.removeOverlaps ? "_重なり除去" : ""}`
                     };
-                    setGenerationStatus(`「${query.name}」・「${visualLabel}」・「${graphLabel}」・「${networkOption.search}件」のグラフを「${generationSec}秒」で生成済み`);
+                    const overlapLabel = networkOption.removeOverlaps ? "・「重なり除去」" : "";
+                    setGenerationStatus(`「${query.name}」・「${visualLabel}」・「${graphLabel}」・「${networkOption.search}件」${overlapLabel}のグラフを「${generationSec}秒」で生成済み`);
                     updateLogGeneration(result.logRecord, {
                         fileName: query.name,
                         visual: visualLabel,
                         graph: graphLabel,
                         search: `${networkOption.search}件`,
+                        removeOverlaps: networkOption.removeOverlaps,
                         elapsedMs: Math.round(generationMs),
                         elapsedSeconds: Number(generationSec)
                     });

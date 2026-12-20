@@ -24,7 +24,8 @@ function escapeQualityHtml(text)
         .replace(/"/g, "&quot;");
 }
 
-function getVisualizationQualityMetrics(response)
+// withReference が false なら、論文の cv と on だけを計算する(蓄積したログの比較用)
+function getVisualizationQualityMetrics(response, withReference = true)
 {
     if (!response || !response.body || typeof response.body !== "object") return null;
     const body = response.body;
@@ -65,15 +66,102 @@ function getVisualizationQualityMetrics(response)
         meanEdgeLength,
         stdDevEdgeLength: stdDev,
         cv,
-        overlapPairs
+        overlapPairs,
+        ...(withReference ? getReferenceQualityMetrics(body.nodes, body.edges) : {})
     };
+}
+
+// 論文の評価項目ではない参考指標(ストレス、近傍の保存率、エッジの交差数)
+function getReferenceQualityMetrics(nodes, edges)
+{
+    const n = nodes.length;
+    const indexById = new Map(nodes.map((node, i) => [Number(node.id), i]));
+    const x = nodes.map((node) => Number(node.cx));
+    const y = nodes.map((node) => Number(node.cy));
+    const neighbors = nodes.map(() => new Set());
+    const segments = [];
+    for (const edge of edges) {
+        const a = indexById.get(Number(edge.sourceId));
+        const b = indexById.get(Number(edge.targetId));
+        if (a === undefined || b === undefined || a === b || neighbors[a].has(b)) continue;
+        neighbors[a].add(b);
+        neighbors[b].add(a);
+        segments.push([a, b]);
+    }
+    const distance = (i, j) => Math.hypot(x[i] - x[j], y[i] - y[j]);
+
+    // ストレス: 全ノード対の (s × 配置上の距離 ÷ グラフ上の距離 − 1)² の平均。s は値が最小になる倍率
+    let sumRatio = 0;
+    let sumSquared = 0;
+    let pairs = 0;
+    for (let start = 0; start < n; start++) {
+        const hops = new Array(n).fill(-1);
+        hops[start] = 0;
+        const queue = [start];
+        for (let head = 0; head < queue.length; head++) {
+            for (const next of neighbors[queue[head]]) {
+                if (hops[next] < 0) {
+                    hops[next] = hops[queue[head]] + 1;
+                    queue.push(next);
+                }
+            }
+        }
+        for (let j = start + 1; j < n; j++) {
+            if (hops[j] <= 0) continue;
+            const ratio = distance(start, j) / hops[j];
+            sumRatio += ratio;
+            sumSquared += ratio * ratio;
+            pairs += 1;
+        }
+    }
+    const stress = pairs > 0 && sumSquared > 0
+        ? Math.max(0, (pairs - sumRatio * sumRatio / sumSquared) / pairs)
+        : null;
+
+    // 近傍の保存率: 各ノードについて、エッジで結ばれたノードの集合と、配置上で近い同じ数のノードの集合の Jaccard 係数の平均
+    let jaccard = 0;
+    let counted = 0;
+    for (let i = 0; i < n; i++) {
+        const k = neighbors[i].size;
+        if (k === 0) continue;
+        const nearest = [...Array(n).keys()]
+            .filter((j) => j !== i)
+            .sort((a, b) => distance(i, a) - distance(i, b))
+            .slice(0, k);
+        const common = nearest.filter((j) => neighbors[i].has(j)).length;
+        jaccard += common / (2 * k - common);
+        counted += 1;
+    }
+
+    // エッジの交差数: 端点を共有しない2本のエッジが、端点以外で交わる組の数
+    const side = (a, b, c) => Math.sign((x[b] - x[a]) * (y[c] - y[a]) - (y[b] - y[a]) * (x[c] - x[a]));
+    let crossings = 0;
+    for (let s = 0; s < segments.length; s++) {
+        const [a, b] = segments[s];
+        for (let t = s + 1; t < segments.length; t++) {
+            const [c, d] = segments[t];
+            if (a === c || a === d || b === c || b === d) continue;
+            if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) crossings += 1;
+        }
+    }
+
+    return {
+        stress,
+        neighborhood: counted > 0 ? jaccard / counted : null,
+        crossings
+    };
+}
+
+function formatQualityValue(value, digits)
+{
+    return value === null || value === undefined || !Number.isFinite(value) ? "—" : value.toFixed(digits);
 }
 
 function getQualitySeriesFromLogs(requestLogs)
 {
     return requestLogs
         .map((log, index) => {
-            const metrics = getVisualizationQualityMetrics(log.response);
+            const metrics = getVisualizationQualityMetrics(log.response, false);
             if (!metrics) return null;
             const generation = log.generation || {};
             const visual = generation.visual || log.request?.networkType || "?";
@@ -81,7 +169,8 @@ function getQualitySeriesFromLogs(requestLogs)
             const label = [
                 visual,
                 generation.graph || log.request?.graphType || "?",
-                generation.search || (log.request?.searchNum ? `${log.request.searchNum}件` : "?")
+                generation.search || (log.request?.searchNum ? `${log.request.searchNum}件` : "?"),
+                ...(log.request?.removeOverlaps ? ["重なり除去"] : [])
             ].join(" / ");
             return {
                 index,
