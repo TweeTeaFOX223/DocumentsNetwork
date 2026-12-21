@@ -66,6 +66,8 @@ async fn 稼働確認ができる() {
     assert_eq!(reply.headers["content-type"], "application/json; charset=utf-8");
     assert_eq!(reply.body["status"], "ok");
     assert_eq!(reply.body["documents"], 40);
+    // 意味のモデルを指定していないので、HYBRIDは使えない
+    assert_eq!(reply.body["rankings"], json!(["TFIDF", "BM25"]));
 }
 
 #[tokio::test]
@@ -380,5 +382,35 @@ async fn 仕様書と実際の応答が一致する() {
 
         let name = if path.ends_with("search") { "SearchRequest" } else { "GraphRequest" };
         assert_eq!(document["components"]["schemas"][name]["required"], json!(["text"]), "{name}");
+    }
+}
+
+#[tokio::test]
+async fn 順位の計算方法と単語の重みを選べる() {
+    for path in ["/api/v1/search", "/api/v1/graph"] {
+        let default = post(path, json!({ "text": "犬が公園で走る" })).await;
+        let explicit = post(path, json!({ "text": "犬が公園で走る", "ranking": "TFIDF", "weights": {} })).await;
+        assert_eq!(default.body["results"][0]["similarity"], explicit.body["results"][0]["similarity"]);
+
+        let reply = post(path, json!({ "text": "犬が公園で走る", "ranking": "BM25" })).await;
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        assert_eq!(reply.body["results"][0]["name"], "文書 0.txt");
+        let similarity = reply.body["results"][0]["similarity"].as_f64().unwrap();
+        assert!(similarity > 0.0 && similarity <= 1.0);
+        assert_ne!(reply.body["results"][0]["similarity"], default.body["results"][0]["similarity"]);
+
+        let weights = json!({ "犬": 0, "公園": 0, "文章にない単語": 5 });
+        let reply = post(path, json!({ "text": "犬が公園で走る", "weights": weights })).await;
+        assert_eq!(reply.body["results"][0]["keyword"], "走る", "{}", reply.body);
+
+        for wrong in [
+            json!({ "text": "犬", "ranking": "bm25" }),
+            json!({ "text": "犬", "ranking": "HYBRID" }),
+            json!({ "text": "犬", "weights": { "犬": -1 } }),
+            json!({ "text": "犬", "weights": { "犬": 11 } }),
+            json!({ "text": "犬", "weights": { "犬": "重視" } }),
+        ] {
+            assert_problem(&post(path, wrong).await, 422, "invalid_parameter");
+        }
     }
 }

@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -45,6 +45,20 @@ pub struct Collection {
     pub map: MapCache,
     /// `--data`から読み込んだもの。APIでは変更できない
     pub read_only: bool,
+    /// 全文書の意味のベクトル。`HYBRID`の検索で最初に使うときに計算する
+    pub semantic: OnceLock<Vec<f32>>,
+}
+
+impl Collection {
+    fn new(name: &str, dataset: Dataset, read_only: bool) -> Arc<Self> {
+        Arc::new(Self {
+            name: name.to_owned(),
+            dataset,
+            map: MapCache::default(),
+            read_only,
+            semantic: OnceLock::new(),
+        })
+    }
 }
 
 /// メモリに読み込まなくても分かる、コレクションの概要。
@@ -187,10 +201,8 @@ impl Collections {
             loaded: true,
             ..summarize(DEFAULT, true, report_of(&default))
         };
-        let collection =
-            Collection { name: DEFAULT.to_owned(), dataset: default, map: MapCache::default(), read_only: true };
         Self {
-            default: Arc::new(collection),
+            default: Collection::new(DEFAULT, default, true),
             default_summary,
             entries: Mutex::new(BTreeMap::new()),
             store: None,
@@ -334,12 +346,7 @@ impl Collections {
                 save_report(&directory, &report, stamp);
                 (summarize(name, false, report), stamp)
             });
-            let collection = Arc::new(Collection {
-                name: name.to_owned(),
-                dataset,
-                map: MapCache::default(),
-                read_only: false,
-            });
+            let collection = Collection::new(name, dataset, false);
             // 鍵を持っている間は、登録も削除もされない
             self.install(name, update, collection.clone());
             return Ok(Some(collection));
@@ -410,8 +417,7 @@ impl Collections {
         let report = report_of(&dataset);
         let stamp = Stamp::of(&directory);
         save_report(&directory, &report, stamp);
-        let collection =
-            Arc::new(Collection { name: name.to_owned(), dataset, map: MapCache::default(), read_only: false });
+        let collection = Collection::new(name, dataset, false);
         self.install(name, Some((summarize(name, false, report), stamp)), collection);
         Ok(if gate.is_some() { Saved::Replaced } else { Saved::Created })
     }

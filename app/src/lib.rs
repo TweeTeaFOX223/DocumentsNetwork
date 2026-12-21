@@ -8,6 +8,8 @@ pub mod layout;
 pub mod overview;
 mod rng;
 pub mod search;
+pub mod semantic;
 pub mod server;
 pub mod tokenizer;
+pub mod topics;
 pub mod validation;

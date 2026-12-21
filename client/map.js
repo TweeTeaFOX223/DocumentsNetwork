@@ -30,6 +30,10 @@
     let selected = -1;
     let hovered = -1;
     let activeGroup = -1;
+    // 色分けの種類。group は分類、topic は自動で分けた話題
+    let colorMode = "group";
+    // 話題の名前と、名前を置く地図上の位置。配置方法を変えるたびに求め直す
+    let topicLabels = [];
     // 検索結果。文書の番号(0始まり) → { rank, similarity, keyword, contributions }
     let results = new Map();
     let queryPoint = null;
@@ -46,8 +50,14 @@
         return group < palette.length ? palette[group] : otherColor;
     }
 
+    function currentGroups() {
+        return colorMode === "topic"
+            ? { groups: map.topics, names: map.topicNames }
+            : { groups: map.groups, names: map.groupNames };
+    }
+
     function colorOf(i) {
-        const group = map.groups[i];
+        const group = currentGroups().groups[i];
         if (activeGroup >= 0) {
             if (group !== activeGroup) return fadedColor;
             return group < palette.length ? palette[group] : temporaryColor;
@@ -82,7 +92,15 @@
             const first = map === null;
             map = next;
             buildNeighbors();
-            if (first) renderLegend();
+            placeTopicLabels();
+            if (first) {
+                // 分類がないデータでは、話題で色分けして始める
+                if (map.groupNames.length < 2 && map.topicNames.length > 1) {
+                    colorMode = "topic";
+                    document.querySelector('input[name="color-mode"][value="topic"]').checked = true;
+                }
+                renderLegend();
+            }
             fitView();
             if (results.size > 0) updateQueryPoint();
             renderMetrics(layout);
@@ -104,13 +122,27 @@
         }
     }
 
+    // 話題の名前を、その話題の文書の中央(xとyそれぞれの中央値)に置く
+    function placeTopicLabels() {
+        const members = map.topicNames.map(() => []);
+        map.topics.forEach((topic, i) => members[topic].push(i));
+        const median = (values) => values.sort((a, b) => a - b)[values.length >> 1];
+        topicLabels = members
+            .map((nodes, topic) => ({ topic, nodes, name: map.topicNames[topic] }))
+            .filter(({ nodes, name }) => nodes.length > 0 && name !== "その他")
+            .map(({ topic, nodes, name }) => ({
+                topic, name, x: median(nodes.map(i => map.x[i])), y: median(nodes.map(i => map.y[i]))
+            }));
+    }
+
     // ---- 凡例と評価 ----
 
     function renderLegend() {
-        const counts = map.groupNames.map(() => 0);
-        map.groups.forEach(g => counts[g]++);
+        const { groups, names } = currentGroups();
+        const counts = names.map(() => 0);
+        groups.forEach(g => counts[g]++);
         const legend = document.querySelector("#legend");
-        legend.replaceChildren(...map.groupNames.map((name, g) => {
+        legend.replaceChildren(...names.map((name, g) => {
             const item = document.createElement("li");
             const button = document.createElement("button");
             button.type = "button";
@@ -130,12 +162,21 @@
             return item;
         }));
         const fromData = map.groupSource === "data";
-        document.querySelector("#legend-title").textContent = fromData ? "分類（データの分類）" : "分類（ファイル名から判定）";
-        if (map.groupNames.length < 2) {
-            legend.closest("section").querySelector(".small-note").textContent = fromData
-                ? "データの分類が1種類だけのため、色分けしていません。"
-                : "ファイル名が「名前-番号」の形式ではないため、分類していません。";
+        document.querySelector("#group-mode-label").textContent = fromData ? "データの分類" : "ファイル名から判定した分類";
+        let note = "選ぶと、その文書だけを強調します。灰色のものも、選ぶと色が付きます。";
+        if (names.length < 2) {
+            if (colorMode === "topic") note = "文書が少ないか、話題が1つにまとまったため、色分けしていません。";
+            else if (fromData) note = "データの分類が1種類だけのため、色分けしていません。";
+            else note = "ファイル名が「名前-番号」の形式ではないため、分類していません。";
         }
+        document.querySelector("#legend-note").textContent = note;
+    }
+
+    function setColorMode(mode) {
+        colorMode = mode;
+        activeGroup = -1;
+        if (map) renderLegend();
+        requestDraw();
     }
 
     function toggleGroup(group) {
@@ -305,6 +346,8 @@
             }
         }
 
+        if (document.querySelector("#toggle-topics").checked) drawTopicLabels();
+
         // 検索結果は、順位の高い文書ほど上に重ねる
         hits.sort((a, b) => results.get(b).rank - results.get(a).rank);
         for (const i of hits) {
@@ -358,6 +401,35 @@
         }
     }
 
+    // 話題の名前を、文書の多い話題から順に描く。重なる場合は上下にずらし、それでも重なれば省く
+    function drawTopicLabels() {
+        const height = 18;
+        const placed = [];
+        context.save();
+        context.font = "bold 13px sans-serif";
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+        context.lineJoin = "round";
+        // 検索中は、検索結果の点が読み取れるように薄くする
+        context.globalAlpha = results.size > 0 ? 0.55 : 1;
+        for (const { topic, name, x: mapX, y: mapY } of topicLabels) {
+            if (colorMode === "topic" && activeGroup >= 0 && topic !== activeGroup) continue;
+            const half = context.measureText(name).width / 2 + 4;
+            const x = view.x + mapX * view.scale;
+            const y = [0, -1, 1, -2, 2]
+                .map(step => view.y + mapY * view.scale + step * height)
+                .find(y => placed.every(p => Math.abs(p.x - x) >= p.half + half || Math.abs(p.y - y) >= height));
+            if (y === undefined) continue;
+            placed.push({ x, y, half });
+            context.strokeStyle = "rgba(255, 255, 255, 0.92)";
+            context.lineWidth = 5;
+            context.strokeText(name, x, y);
+            context.fillStyle = "#1f2d3d";
+            context.fillText(name, x, y);
+        }
+        context.restore();
+    }
+
     function ring(x, y, r, color, width) {
         context.beginPath();
         context.arc(x, y, r, 0, Math.PI * 2);
@@ -393,7 +465,8 @@
     }
 
     function describe(i) {
-        const parts = [map.names[i], map.groupNames[map.groups[i]]];
+        const { groups, names } = currentGroups();
+        const parts = [map.names[i], names[groups[i]]];
         const hit = results.get(i);
         if (hit) parts.push(`${hit.rank}位`, `類似度 ${hit.similarity.toFixed(3)}`);
         return parts.join(" ・ ");
@@ -427,7 +500,11 @@
         }
         const name = paragraph(map.names[i], "doc-name");
         const hit = results.get(i);
-        const meta = [`分類：${map.groupNames[map.groups[i]]}`, `つながる文書：${neighbors[i].length}件`];
+        const meta = [
+            ...(map.groupNames.length > 1 ? [`分類：${map.groupNames[map.groups[i]]}`] : []),
+            `話題：${map.topicNames[map.topics[i]]}`,
+            `つながる文書：${neighbors[i].length}件`
+        ];
         if (hit) {
             meta.unshift(`${hit.rank}位・類似度 ${hit.similarity.toFixed(3)}`);
             // 類似度への寄与がほぼない単語(助詞など)は省く
@@ -435,7 +512,12 @@
             meta.push(`似ている理由：${words.map(c => `${c.word}（${(c.share * 100).toFixed(1)}%）`).join("、")}`);
         }
         const text = paragraph("本文を読み込んでいます…", "doc-text");
-        detail.replaceChildren(name, paragraph(meta.join(" ／ "), "doc-meta"), text);
+        const link = document.createElement("a");
+        link.href = `./${collection ? `?${collectionQuery}` : ""}#doc=${i + 1}`;
+        link.textContent = "この文書に似た文書を、検索結果の画面で探す";
+        const linkRow = paragraph("", "doc-meta");
+        linkRow.append(link);
+        detail.replaceChildren(name, paragraph(meta.join(" ／ "), "doc-meta"), linkRow, text);
         try {
             const response = await fetch(`./api/map/documents/${i + 1}${collection ? `?${collectionQuery}` : ""}`);
             const body = await response.json();
@@ -478,6 +560,8 @@
             const body = await response.json();
             if (!response.ok) throw new Error(body.detail || "検索できませんでした。");
             results = new Map(body.results.map(r => [r.id - 1, r]));
+            // 凡例で選んだ分類や話題の強調が残っていると、検索結果が見えないため解除する
+            if (activeGroup >= 0) toggleGroup(activeGroup);
             if (results.size === 0) {
                 setStatus("共通する単語を持つ文書が見つかりませんでした。", true);
             } else {
@@ -604,6 +688,10 @@
     document.querySelector("#zoom-out").addEventListener("click", () => zoomCenter(0.8));
     document.querySelector("#reset-view").addEventListener("click", fitView);
     document.querySelector("#toggle-edges").addEventListener("change", requestDraw);
+    document.querySelector("#toggle-topics").addEventListener("change", requestDraw);
+    document.querySelectorAll('input[name="color-mode"]').forEach(input => {
+        input.addEventListener("change", () => setColorMode(input.value));
+    });
     document.querySelector("#search-button").addEventListener("click", search);
     document.querySelector("#clear-search").addEventListener("click", clearSearch);
     document.querySelector("#query-text").addEventListener("keydown", event => {

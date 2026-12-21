@@ -144,6 +144,19 @@
             .status.is-error {
                 color: #b42318;
             }
+            .color-modes {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 4px 14px;
+                margin-bottom: 8px;
+                font-size: 13px;
+            }
+            .color-modes label {
+                display: flex;
+                gap: 6px;
+                align-items: center;
+                cursor: pointer;
+            }
             .legend {
                 display: grid;
                 gap: 4px;
@@ -374,6 +387,7 @@
                         <label><input type="radio" name="layout" value="PMDS"><span>PivotMDS</span><span class="option-note">ピボットとの距離だけを使う多次元尺度法。最も速く、ほかの2手法の初期配置にも使います。</span></label>
                     </div>
                     <label class="check-label"><input type="checkbox" id="toggle-edges" checked>線を表示する</label>
+                    <label class="check-label"><input type="checkbox" id="toggle-topics" checked>話題の名前を表示する</label>
                 </section>
                 <section class="panel" aria-labelledby="search-title">
                     <h2 id="search-title">文章で検索して地図に重ねる</h2>
@@ -394,9 +408,14 @@
                     <div id="search-status" class="status" role="status"></div>
                 </section>
                 <section class="panel" aria-labelledby="legend-title">
-                    <h2 id="legend-title">分類（ファイル名から判定）</h2>
+                    <h2 id="legend-title">色分け</h2>
+                    <div class="color-modes" role="radiogroup" aria-labelledby="legend-title">
+                        <label><input type="radio" name="color-mode" value="group" checked><span id="group-mode-label">分類</span></label>
+                        <label><input type="radio" name="color-mode" value="topic">自動で分けた話題</label>
+                    </div>
                     <ul id="legend" class="legend"></ul>
-                    <p class="small-note">選ぶと、その分類の文書だけを強調します。灰色の分類も、選ぶと色が付きます。</p>
+                    <p id="legend-note" class="small-note"></p>
+                    <p class="small-note">話題は、地図の線のつながりを使って自動で分けたもので、名前は話題ごとに特徴的な単語です。人が付けた分類ではありません。</p>
                 </section>
             </div>
             <div>

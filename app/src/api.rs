@@ -1,5 +1,6 @@
 //! 外部アプリ向けのAPI(`/api/v1`)。仕様書は`/api/v1/openapi.json`で返す。
 
+use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Instant;
@@ -23,8 +24,8 @@ use crate::collection::{self, Collection, Refused, Saved, Summary};
 use crate::dataset::{self, Dataset};
 use crate::graph::GraphType;
 use crate::layout::{LayoutType, HEIGHT, WIDTH};
-use crate::search::{cosine, Hit, SearchResult};
-use crate::server::{App, Contribution};
+use crate::search::{cosine, Hit, Ranking, SearchResult};
+use crate::server::{App, Conditions, Contribution};
 use crate::validation::Report;
 
 /// 返す文書数の上限
@@ -94,6 +95,14 @@ struct SearchRequest {
     /// 検索対象のコレクション。省略時は起動時に読み込んだ`default`
     #[schema(example = "default")]
     collection: Option<String>,
+    /// 順位の計算方法。`HYBRID`を使えるかどうかは、`/health`の`rankings`で確認できる
+    #[serde(default)]
+    ranking: Ranking,
+    /// 検索する文章に含まれる単語の重みに掛ける倍率。0ならその単語を使わず、省略した単語は1になる。
+    /// 最大100語、値は0から10まで。文章にない単語は無視する
+    #[serde(default)]
+    #[schema(example = json!({"スマートフォン": 3, "発売": 0}))]
+    weights: HashMap<String, f64>,
 }
 
 /// グラフの条件。`text`以外を省略すると、推奨の設定になる。
@@ -125,6 +134,14 @@ struct GraphRequest {
     /// 検索対象のコレクション。省略時は起動時に読み込んだ`default`
     #[schema(example = "default")]
     collection: Option<String>,
+    /// 順位の計算方法。`HYBRID`を使えるかどうかは、`/health`の`rankings`で確認できる
+    #[serde(default)]
+    ranking: Ranking,
+    /// 検索する文章に含まれる単語の重みに掛ける倍率。0ならその単語を使わず、省略した単語は1になる。
+    /// 最大100語、値は0から10まで。文章にない単語は無視する
+    #[serde(default)]
+    #[schema(example = json!({"スマートフォン": 3, "発売": 0}))]
+    weights: HashMap<String, f64>,
 }
 
 /// 登録するデータ(JSONの場合)。
@@ -208,7 +225,8 @@ struct Document {
     rank: usize,
     /// 文書名
     name: String,
-    /// 検索した文章とのコサイン類似度(0より大きく1以下)
+    /// 検索した文章との類似度(0より大きく1以下)。`TFIDF`ではコサイン類似度。
+    /// 計算方法が違う結果どうしの値は比べられない
     similarity: f64,
     /// 説明語。類似度への貢献が最も大きい単語
     keyword: String,
@@ -272,6 +290,8 @@ struct Health {
     version: &'static str,
     /// 検索対象(`default`)の文書数
     documents: usize,
+    /// 使える順位の計算方法
+    rankings: Vec<Ranking>,
 }
 
 /// RFC 9457の形式のエラー。
@@ -442,6 +462,10 @@ async fn health(State(app): State<Arc<App>>) -> Json<Health> {
         status: "ok",
         version: env!("CARGO_PKG_VERSION"),
         documents: app.collections.default().dataset.texts.len(),
+        rankings: [Ranking::Tfidf, Ranking::Bm25]
+            .into_iter()
+            .chain(app.embedding.is_some().then_some(Ranking::Hybrid))
+            .collect(),
     })
 }
 
@@ -462,7 +486,8 @@ async fn search(
 ) -> Result<Json<SearchResponse>, Problem> {
     let collection = collection_or_problem(&app, request.collection.as_deref()).await?;
     run(move || {
-        let result = find(&app, &collection, &request.text, request.limit)?;
+        let conditions = Conditions { ranking: request.ranking, weights: request.weights, exclude: None };
+        let result = find(&app, &collection, &request.text, request.limit, conditions)?;
         let mut hits = result.hits.iter();
         Ok(SearchResponse {
             query: query(hits.next()),
@@ -492,7 +517,8 @@ async fn graph(
 ) -> Result<Json<GraphResponse>, Problem> {
     let collection = collection_or_problem(&app, request.collection.as_deref()).await?;
     run(move || {
-        let result = find(&app, &collection, &request.text, request.limit)?;
+        let conditions = Conditions { ranking: request.ranking, weights: request.weights, exclude: None };
+        let result = find(&app, &collection, &request.text, request.limit, conditions)?;
         if result.hits.len() < 2 {
             return Err(Problem::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -854,7 +880,13 @@ where
 }
 
 /// クエリ文書を先頭に含む検索結果を返す。
-fn find(app: &App, collection: &Collection, text: &str, limit: usize) -> Result<SearchResult, Problem> {
+fn find(
+    app: &App,
+    collection: &Collection,
+    text: &str,
+    limit: usize,
+    conditions: Conditions,
+) -> Result<SearchResult, Problem> {
     if text.trim().is_empty() {
         return Err(Problem::invalid("textに文章を指定してください。"));
     }
@@ -862,7 +894,7 @@ fn find(app: &App, collection: &Collection, text: &str, limit: usize) -> Result<
         return Err(Problem::invalid(format!("limitは1から{MAX_LIMIT}までにしてください: {limit}")));
     }
     let words = app.tokenizer.wakachi(text).map_err(Problem::invalid)?;
-    Ok(collection.dataset.index.search(&words, limit + 1))
+    app.search(collection, &words, limit + 1, conditions).map_err(Problem::invalid)
 }
 
 fn query(hit: Option<&Hit>) -> Query {

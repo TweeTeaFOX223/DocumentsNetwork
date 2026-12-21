@@ -170,7 +170,9 @@ function getQualitySeriesFromLogs(requestLogs)
                 visual,
                 generation.graph || log.request?.graphType || "?",
                 generation.search || (log.request?.searchNum ? `${log.request.searchNum}件` : "?"),
-                ...(log.request?.removeOverlaps ? ["重なり除去"] : [])
+                ...(log.request?.removeOverlaps ? ["重なり除去"] : []),
+                ...(log.request?.ranking ? [log.request.ranking] : []),
+                ...(log.request?.weights ? ["重み変更"] : [])
             ].join(" / ");
             return {
                 index,

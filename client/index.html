@@ -279,6 +279,88 @@
                 font-size: 12px;
                 color: #556576;
             }
+            .ranking-select,
+            .word-weight-list select {
+                border: 1px solid #8a9aab;
+                border-radius: 6px;
+                background: #ffffff;
+                color: #243546;
+                font: inherit;
+                font-size: 14px;
+            }
+            .ranking-select {
+                width: 100%;
+                min-height: 32px;
+                padding: 3px 6px;
+            }
+            /* 単語の重み */
+            .word-weights {
+                margin: 6px 0 0 0;
+                border: 1px solid #cfdceb;
+                border-radius: 6px;
+                font-size: 13px;
+            }
+            .word-weights summary {
+                padding: 5px 8px;
+                font-weight: 700;
+                cursor: pointer;
+            }
+            .word-weights-body {
+                padding: 0 8px 8px 8px;
+            }
+            .word-weight-list {
+                max-height: 230px;
+                margin: 6px 0;
+                padding: 0;
+                overflow-y: auto;
+                list-style: none;
+            }
+            .word-weight-list li {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) auto auto;
+                gap: 8px;
+                align-items: center;
+                min-height: 30px;
+            }
+            .word-weight-list label {
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            .word-weight-list .is-excluded label {
+                text-decoration: line-through;
+                color: #556576;
+            }
+            .word-weight-share {
+                color: #556576;
+                font-variant-numeric: tabular-nums;
+            }
+            /* たどった文書 */
+            .query-trail {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 4px;
+                margin: 0 0 6px 0;
+                font-size: 12px;
+                color: #556576;
+            }
+            .query-trail button {
+                max-width: 150px;
+                min-height: 26px;
+                padding: 1px 7px;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+                font-size: 12px;
+            }
+            .query-trail [hidden],
+            .query-trail[hidden] {
+                display: none;
+            }
+            .similar-search-button {
+                margin: 0 0 8px 0;
+            }
             .generate-button {
                 width: 100%;
                 min-height: 44px;
@@ -299,6 +381,9 @@
             }
             #query-text:focus-visible,
             .sub-button:focus-visible,
+            .ranking-select:focus-visible,
+            .word-weights summary:focus-visible,
+            .word-weight-list select:focus-visible,
             .option-item input:focus-visible,
             .tab-button:focus-visible,
             #box-form .generate-button:focus-visible,
@@ -1292,6 +1377,7 @@
                 <label class="form-heading" for="query-text">クエリ文書</label>
                 <textarea id="query-text" placeholder="似ている文書を探したい文章を入力" aria-describedby="query-source generation-status"></textarea>
                 <p id="query-source" class="query-source">ファイルのドロップもできます</p>
+                <nav id="query-trail" class="query-trail" aria-label="たどった文書" hidden></nav>
                 <div class="query-actions">
                     <button type="button" id="open-query-file" class="sub-button">ファイルを読み込む</button>
                     <input type="file" id="query-file" accept=".csv,.txt,text/csv,text/plain" hidden>
@@ -1303,6 +1389,15 @@
                         <button type="button" class="sub-button" data-sample="スイーツ">スイーツ</button>
                         <button type="button" class="sub-button" data-sample="英語">英語</button>
                 </div>
+                <details id="word-weights" class="word-weights" hidden>
+                    <summary>単語の重み<span id="word-weights-count"></span></summary>
+                    <div class="word-weights-body">
+                        <p class="option-note">検索に使う単語を選び直せます。文章を変えると、すべて「普通」に戻ります。</p>
+                        <ul id="word-weight-list" class="word-weight-list"></ul>
+                        <button type="submit" class="sub-button">この重みで生成</button>
+                        <button type="button" id="reset-word-weights" class="sub-button">すべて普通に戻す</button>
+                    </div>
+                </details>
 
                 <fieldset class="option-group">
                     <legend class="form-heading">配置方法</legend>
@@ -1324,6 +1419,15 @@
                     </div>
                 </fieldset>
 
+                <div class="option-group">
+                    <label class="form-heading" for="ranking">検索方法</label>
+                    <select id="ranking" class="ranking-select" aria-describedby="ranking-note">
+                        <option value="TFIDF" selected>TF-IDF（論文の方法）</option>
+                        <option value="BM25">BM25（論文外）</option>
+                        <option value="HYBRID" disabled>BM25＋意味（論文外）</option>
+                    </select>
+                    <p id="ranking-note" class="option-note" hidden></p>
+                </div>
                 <fieldset class="option-group">
                     <legend class="form-heading">検索件数（推奨は100件）</legend>
                     <div class="option-list is-row">
@@ -1531,6 +1635,12 @@
                 MKNN: "相互K近傍＋MST(MKNN)"
             };
 
+            const rankingLabelMap = {
+                TFIDF: "TF-IDF",
+                BM25: "BM25",
+                HYBRID: "BM25＋意味"
+            };
+
             // ボックス id
             const boxFormId           = "#box-form";
             const boxCategoryId       = "#box-category";
@@ -1561,8 +1671,18 @@
             let viewCoordsState = { tx: 0, ty: 0, scale: 1 };
             let experimentCancelRequested = false;
 
-            // ファイルまたはサンプルから読み込んだクエリ文書。{ name, text }
+            // ファイル、サンプル、検索対象の文書から読み込んだクエリ文書。{ name, text, documentId }
+            // documentId は検索対象の文書だけにあり、データ内の順番(1始まり)を表す
             let loadedQuery = null;
+            // 「似た文書を探す」でたどってきたクエリ文書。古い順に並び、今のクエリ文書は含まない
+            let queryTrail = [];
+            const maxTrailLength = 10;
+            // 最後に生成したグラフのクエリ文書と、その単語。重みは「普通」から変えた単語だけを持つ
+            let generatedQuery = null;
+            let queryWords = [];
+            const wordWeights = new Map();
+            const boostedWeight = 3;
+            let isRestoringConditions = false;
             let queryFileLoading = Promise.resolve();
             let isGenerating = false;
             const typedQueryName = "入力した文章";
@@ -1945,10 +2065,11 @@
                     return;
                 }
 
-                const removeOverlaps = document.querySelector("#remove-overlaps").checked;
+                const { removeOverlaps, ranking, weights, excludeDocument } = getNetworkOption(query);
                 const shouldStart = window.confirm(
                     "これは実験用機能です。この作業には時間がかかります。" +
-                    (removeOverlaps ? "\n「配置後にノードの重なりを取り除く」が選ばれているため、すべての組み合わせで重なりを取り除きます。" : "")
+                    (removeOverlaps ? "\n「配置後にノードの重なりを取り除く」が選ばれているため、すべての組み合わせで重なりを取り除きます。" : "") +
+                    (ranking === "TFIDF" ? "" : `\n検索方法は、すべて「${rankingLabelMap[ranking]}」（論文外）を使います。`)
                 );
                 if (!shouldStart) return;
 
@@ -1981,7 +2102,7 @@
                                 if (experimentCancelRequested) {
                                     throw new Error("EXPERIMENT_CANCELLED");
                                 }
-                                const option = { visual, graph, search, removeOverlaps };
+                                const option = { visual, graph, search, removeOverlaps, ranking, weights, excludeDocument };
                                 networkOption = option;
                                 const comboStart = performance.now();
                                 const result = await generateNetWork(uploadDocument, option);
@@ -2001,6 +2122,7 @@
                                     graph: graphLabel,
                                     search: `${option.search}件`,
                                     removeOverlaps,
+                                    ranking,
                                     elapsedMs: Math.round(comboMs),
                                     elapsedSeconds: comboSec,
                                     experimentProgress: {
@@ -2010,7 +2132,7 @@
                                 });
 
                                 const dirStamp = getNowTokyoFileStamp();
-                                const dirName = `${visual}_${graph}_${search}件${removeOverlaps ? "_重なり除去" : ""}_${dirStamp}`;
+                                const dirName = `${visual}_${graph}_${search}件${getOptionSuffix(option)}_${dirStamp}`;
                                 const dir = zip.folder(dirName);
                                 dir.file("request-response-log.json", JSON.stringify(result.logRecord, null, 2));
 
@@ -2385,6 +2507,9 @@
                 const overlapRemovedNote = latest?.request?.removeOverlaps
                     ? `<div class="quality-panel-note is-warning">このグラフは、配置後にノードの重なりを取り除いています（論文外の処理）。on はほぼ0になるため、配置方法どうしの比較には、取り除かない結果を使ってください。</div>`
                     : "";
+                const rankingNote = latest?.request?.ranking || latest?.request?.weights
+                    ? `<div class="quality-panel-note is-warning">このグラフは、論文外の検索条件（${latest.request.ranking ? rankingLabelMap[latest.request.ranking] : "単語の重みの変更"}）で選んだ文書を使っています。論文の方法の結果と比べるときは注意してください。</div>`
+                    : "";
                 const qualitySeries = getQualitySeriesFromLogs(requestLogs);
                 const qualityPanelHtml = latestMetrics
                     ? `
@@ -2394,6 +2519,7 @@
                                 論文に基づき、評価項目1はエッジ長の変動係数（cv）、評価項目2はノード重なりペア数（on）で算出しています。
                             </div>
                             ${overlapRemovedNote}
+                            ${rankingNote}
                             <div class="quality-section">
                                 <div class="quality-section-title">生成中のグラフの定量評価</div>
                                 <div class="quality-section-note">現在表示している 1 件のグラフについて、cv と on を算出しています。</div>
@@ -2553,11 +2679,10 @@
             }
 
 
-            /* ネットワーク図の生成関数 */
-            async function generateNetWork(uploadDocument, optionOverride = null)
+            /* サーバーに送る内容を作る関数。論文の方法から変えていない条件は送らない */
+            function createRequestPayload(uploadDocument, option)
             {
-                const option = optionOverride || networkOption;
-                const requestPayload = {
+                const payload = {
                     name: uploadDocument.name,
                     normalText: uploadDocument.normalText,
                     wakachiText: uploadDocument.wakachiText,
@@ -2567,7 +2692,18 @@
                     removeOverlaps: option.removeOverlaps === true
                 };
                 // 起動時に読み込んだデータ(default)以外を検索するときだけ送る
-                if (currentCollection) requestPayload.collection = currentCollection;
+                if (currentCollection) payload.collection = currentCollection;
+                if (option.ranking !== "TFIDF") payload.ranking = option.ranking;
+                if (Object.keys(option.weights).length > 0) payload.weights = option.weights;
+                if (option.excludeDocument) payload.excludeDocument = option.excludeDocument;
+                return payload;
+            }
+
+            /* ネットワーク図の生成関数 */
+            async function generateNetWork(uploadDocument, optionOverride = null)
+            {
+                const option = optionOverride || networkOption;
+                const requestPayload = createRequestPayload(uploadDocument, option);
                 const logRecord = createLogRecord(requestPayload);
                 let responseReceived = false;
 
@@ -2630,6 +2766,8 @@
                 searchText = "";
                 document.querySelector("#graph-search").value = "";
                 document.querySelector("#graph-search-count").textContent = "";
+                queryWords = knnDatas.queryWords;
+                renderWordWeights();
                 generateCategories(knnDatas.nodes); // ノードの要素にカテゴリー情報が存在する
                 fitGraphHeight();
                 generateEdges(knnDatas.edges);
@@ -2813,9 +2951,90 @@
                     createTextElement("p", "doc-list-title", doc.isQuery ? "クエリ文書で重みの大きい単語" : "似ている理由になった単語"),
                     list,
                     createTextElement("p", "doc-list-note",
-                        `${doc.isQuery ? "重みの2乗の合計に占める割合" : "クエリ文書との類似度に占める割合"}${restText}`)
+                        `${!doc.isQuery ? "クエリ文書との類似度に占める割合"
+                            : networkOption.ranking === "TFIDF" ? "重みの2乗の合計に占める割合" : "重みの合計に占める割合"}${restText}`)
                 );
                 return fragment;
+            }
+
+            /* 選択した文書を、次のクエリ文書にするボタンを作る関数 */
+            function createSimilarSearchButton(doc)
+            {
+                const button = createTextElement("button", "sub-button similar-search-button", "この文書に似た文書を探す");
+                button.type = "button";
+                button.addEventListener("click", () => {
+                    if (isGenerating) return;
+                    // 検索対象の文書のidは「データ内の順番 + 1」(1はクエリ文書)
+                    const next = { name: doc.name, text: doc.plain, documentId: doc.id - 1 };
+                    const trail = [...queryTrail, generatedQuery].slice(-maxTrailLength);
+                    loadQuery(next, trail);
+                    document.querySelector(boxFormId).requestSubmit();
+                    // 押したボタンは結果の更新で消えるため、結果の状態を示す場所の近くに移す
+                    document.querySelector("#query-text").focus({ preventScroll: true });
+                });
+                return button;
+            }
+
+            /* たどってきたクエリ文書を表示する関数。押すと、その文書に戻る */
+            function renderQueryTrail()
+            {
+                const nav = document.querySelector("#query-trail");
+                nav.hidden = queryTrail.length === 0;
+                nav.replaceChildren(createTextElement("span", "", "たどった文書:"), ...queryTrail.flatMap((query, index) => {
+                    const button = createTextElement("button", "sub-button", query.name);
+                    button.type = "button";
+                    button.title = `「${query.name}」に戻る`;
+                    button.addEventListener("click", () => {
+                        if (isGenerating) return;
+                        loadQuery(query, queryTrail.slice(0, index));
+                        document.querySelector(boxFormId).requestSubmit();
+                        document.querySelector("#query-text").focus({ preventScroll: true });
+                    });
+                    return [button, createTextElement("span", "", "›")];
+                }), ...(queryTrail.length > 0 ? [createTextElement("span", "", "今の文書")] : []));
+            }
+
+            /* クエリ文書の単語と重みの選択肢を表示する関数 */
+            function renderWordWeights()
+            {
+                const list = document.querySelector("#word-weight-list");
+                list.replaceChildren(...queryWords.filter(({ share }) => share >= 0.0005).map(({ word, share }, index) => {
+                    const item = document.createElement("li");
+                    const label = createTextElement("label", "", word);
+                    label.htmlFor = `word-weight-${index}`;
+                    label.title = word;
+                    const select = document.createElement("select");
+                    select.id = label.htmlFor;
+                    [["0", "除く"], ["1", "普通"], [String(boostedWeight), "重視"]].forEach(([value, text]) => {
+                        select.add(new Option(text, value));
+                    });
+                    select.value = String(wordWeights.get(word) ?? 1);
+                    item.classList.toggle("is-excluded", select.value === "0");
+                    select.addEventListener("change", () => {
+                        if (select.value === "1") wordWeights.delete(word);
+                        else wordWeights.set(word, Number(select.value));
+                        item.classList.toggle("is-excluded", select.value === "0");
+                        updateWordWeightCount();
+                    });
+                    item.append(label, createTextElement("span", "word-weight-share", `${(share * 100).toFixed(1)}%`), select);
+                    return item;
+                }));
+                document.querySelector("#word-weights").hidden = list.childElementCount === 0;
+                updateWordWeightCount();
+            }
+
+            function updateWordWeightCount()
+            {
+                document.querySelector("#word-weights-count").textContent =
+                    wordWeights.size > 0 ? `（${wordWeights.size}語を変更）` : "";
+            }
+
+            /* 文章が変わったときに、前の文章の単語の重みを消す関数 */
+            function resetWordWeights()
+            {
+                wordWeights.clear();
+                queryWords = [];
+                renderWordWeights();
             }
 
             /* 選択した文書の内容と、つながる文書を表示する関数 */
@@ -2830,6 +3049,7 @@
                     createTextElement("p", "doc-rank", doc.isQuery
                         ? "クエリ文書自身です"
                         : `${doc.rank}位 ・ クエリ文書との類似度 ${doc.querySimilarity.toFixed(3)}`),
+                    ...(doc.isQuery ? [] : [createSimilarSearchButton(doc)]),
                     createContributionSection(doc),
                     text
                 );
@@ -3715,12 +3935,26 @@
                 label.title = query.text ? query.name : "";
             }
 
-            function loadQuery(name, text)
+            function loadQuery(query, trail = [])
             {
-                loadedQuery = { name, text };
-                document.querySelector("#query-text").value = text;
+                loadedQuery = query;
+                queryTrail = trail;
+                document.querySelector("#query-text").value = query.text;
+                resetWordWeights();
+                renderQueryTrail();
                 updateQuerySourceLabel();
                 setGenerationStatus("");
+            }
+
+            /* 文章を手で書き換えたときの処理 */
+            function handleQueryInput()
+            {
+                updateQuerySourceLabel();
+                if (wordWeights.size > 0 || queryWords.length > 0) resetWordWeights();
+                if (queryTrail.length > 0) {
+                    queryTrail = [];
+                    renderQueryTrail();
+                }
             }
 
             function loadQueryFile(file)
@@ -3730,7 +3964,7 @@
                     return;
                 }
                 queryFileLoading = file.text()
-                    .then((text) => loadQuery(file.name, text))
+                    .then((text) => loadQuery({ name: file.name, text }))
                     .catch(() => setGenerationStatus("ファイルを読み込めませんでした。", true));
             }
 
@@ -3740,7 +3974,11 @@
                 const fileInput = form.querySelector("#query-file");
 
                 form.addEventListener("submit", handleFormSubmit);
-                form.querySelector("#query-text").addEventListener("input", updateQuerySourceLabel);
+                form.querySelector("#query-text").addEventListener("input", handleQueryInput);
+                form.querySelector("#reset-word-weights").addEventListener("click", () => {
+                    wordWeights.clear();
+                    renderWordWeights();
+                });
                 form.querySelector("#open-query-file").addEventListener("click", () => fileInput.click());
                 fileInput.addEventListener("change", () => {
                     if (fileInput.files.length > 0) loadQueryFile(fileInput.files[0]);
@@ -3748,7 +3986,7 @@
                 });
                 form.querySelectorAll("[data-sample]").forEach((button) => {
                     button.addEventListener("click", () => {
-                        loadQuery(`サンプル_${button.dataset.sample}`, sampleQueries[button.dataset.sample]);
+                        loadQuery({ name: `サンプル_${button.dataset.sample}`, text: sampleQueries[button.dataset.sample] });
                     });
                 });
 
@@ -3850,7 +4088,7 @@ sequenceDiagram
     U->>C: クエリ文書を入力し、配置方法・グラフの種類・検索件数を選択
     C->>M: text(クエリ文書の原文)
     M-->>C: wakachiSentence(単語に分けた文章)
-    C->>A: name / normalText / wakachiText / networkType / graphType / searchNum / removeOverlaps
+    C->>A: name / normalText / wakachiText / networkType / graphType / searchNum / removeOverlaps / ranking
     A->>D: 単語に分けたクエリ文書と検索件数
     D->>D: 類似文書を検索し、<br/>類似貢献度を計算
     D-->>A: 類似文書・類似度・類似貢献度
@@ -4105,28 +4343,82 @@ sequenceDiagram
             /* 表示中のグラフの設定を記録する関数。保存するファイルの名前に使う */
             function setLatestGraphInfo(query, option)
             {
+                generatedQuery = query;
                 latestGeneratedGraphInfo = {
                     fileName: query.name,
                     visual: option.visual,
                     graph: option.graph,
-                    search: `${option.search}件${option.removeOverlaps ? "_重なり除去" : ""}`
+                    search: `${option.search}件${getOptionSuffix(option)}`
                 };
             }
 
+            /* 保存するファイルの名前に付ける、論文外の条件 */
+            function getOptionSuffix(option)
+            {
+                return [
+                    option.removeOverlaps ? "_重なり除去" : "",
+                    option.ranking === "TFIDF" ? "" : `_${rankingLabelMap[option.ranking]}`,
+                    Object.keys(option.weights).length > 0 ? "_重み変更" : ""
+                ].join("");
+            }
+
+            /* 画面で選んでいる条件を返す関数 */
+            function getNetworkOption(query)
+            {
+                return {
+                    visual : document.querySelector('input[name="visual"]:checked').value,
+                    graph  : document.querySelector('input[name="graph"]:checked').value,
+                    search : document.querySelector('input[name="num-k"]:checked').value,
+                    removeOverlaps: document.querySelector("#remove-overlaps").checked,
+                    ranking: document.querySelector("#ranking").value,
+                    weights: Object.fromEntries(wordWeights),
+                    // 検索対象の文書をクエリ文書にしたときは、その文書自身を結果から除く
+                    excludeDocument: query.documentId || null
+                };
+            }
+
+            /* 使える検索方法をサーバーに確かめ、使えないものの理由を表示する関数 */
+            async function renderRankings()
+            {
+                let rankings;
+                try {
+                    const response = await fetch("./api/v1/health");
+                    rankings = (await response.json()).rankings;
+                } catch {
+                    return;
+                }
+                const note = document.querySelector("#ranking-note");
+                const isAvailable = rankings.includes("HYBRID");
+                document.querySelector('#ranking option[value="HYBRID"]').disabled = !isAvailable;
+                note.textContent = isAvailable ? "" : "「BM25＋意味」は、起動時に --embedding でモデルを指定すると使えます。";
+                note.hidden = isAvailable;
+            }
+
             /* 検索条件をURLの#以降に残す関数。#以降はサーバーに送られない。文章もURLに入れたらtrueを返す */
-            function saveConditionsToUrl(query, option)
+            function saveConditionsToUrl(query, option, isRestoring)
             {
                 const params = new URLSearchParams({ visual: option.visual, graph: option.graph, num: option.search });
                 if (option.removeOverlaps) params.set("overlap", "remove");
-                const isTextInUrl = query.text.length <= maxUrlTextLength;
-                if (isTextInUrl) {
+                if (option.ranking !== "TFIDF") params.set("ranking", option.ranking);
+                Object.entries(option.weights).forEach(([word, weight]) => {
+                    params.append(weight === 0 ? "exclude" : "boost", word);
+                });
+                const isTextInUrl = Boolean(query.documentId) || query.text.length <= maxUrlTextLength;
+                if (query.documentId) {
+                    // 検索対象の文書は、長くても番号だけで表せる
+                    params.set("doc", query.documentId);
+                } else if (isTextInUrl) {
                     if (query.name !== typedQueryName) params.set("name", query.name);
                     params.set("text", query.text);
                 }
-                const url = `${location.pathname}${location.search}#${params}`;
+                const hash = `#${params}`;
+                const url = `${location.pathname}${location.search}${hash}`;
+                // 長い文章も、同じタブでの再読み込みや「戻る」で戻せるように、履歴の項目に入れておく
+                const state = { ...query, trail: queryTrail };
+                const isSame = location.hash === hash && history.state?.text === query.text;
                 try {
-                    // 長い文章も、同じタブでの再読み込みでは戻せるように履歴の項目に入れておく
-                    history.replaceState({ name: query.name, text: query.text }, "", url);
+                    if (isRestoring || isSame || !location.hash) history.replaceState(state, "", url);
+                    else history.pushState(state, "", url);
                 } catch (error) {
                     console.warn("検索条件をURLに残せませんでした:", error);
                 }
@@ -4134,7 +4426,7 @@ sequenceDiagram
             }
 
             /* URLに残した検索条件を入力欄に戻し、文章があればグラフを生成する関数 */
-            function restoreConditionsFromUrl()
+            async function restoreConditionsFromUrl()
             {
                 const params = new URLSearchParams(location.hash.slice(1));
                 [["visual", "visual"], ["graph", "graph"], ["num-k", "num"]].forEach(([inputName, key]) => {
@@ -4144,11 +4436,42 @@ sequenceDiagram
                 });
                 if (params.has("visual")) {
                     document.querySelector("#remove-overlaps").checked = params.get("overlap") === "remove";
+                    const ranking = params.get("ranking");
+                    document.querySelector("#ranking").value = Object.hasOwn(rankingLabelMap, ranking) ? ranking : "TFIDF";
                 }
-                const text = params.get("text") ?? (params.has("visual") ? history.state?.text : null);
-                if (!text) return;
-                loadQuery(params.get("name") || history.state?.name || typedQueryName, text);
+
+                const saved = params.size > 0 ? history.state : null;
+                let query = null;
+                if (params.has("text")) {
+                    query = { name: params.get("name") || typedQueryName, text: params.get("text") };
+                } else if (saved?.text) {
+                    query = { name: saved.name, text: saved.text, documentId: saved.documentId };
+                } else if (params.has("doc")) {
+                    query = await fetchDocument(params.get("doc"));
+                }
+                if (!query?.text) return;
+                loadQuery(query, Array.isArray(saved?.trail) ? saved.trail : []);
+                params.getAll("exclude").forEach((word) => wordWeights.set(word, 0));
+                params.getAll("boost").forEach((word) => wordWeights.set(word, boostedWeight));
+                isRestoringConditions = true;
                 document.querySelector(boxFormId).requestSubmit();
+            }
+
+            /* 検索対象の文書を番号で取得し、クエリ文書として返す関数 */
+            async function fetchDocument(id)
+            {
+                const collection = currentCollection ? `?collection=${encodeURIComponent(currentCollection)}` : "";
+                try {
+                    const response = await fetch(`./api/map/documents/${encodeURIComponent(id)}${collection}`);
+                    if (response.ok) {
+                        const { id: documentId, name, text } = await response.json();
+                        return { name, text, documentId };
+                    }
+                    setGenerationStatus(`URLで指定された文書（${id}番）が見つかりません。`, true);
+                } catch {
+                    setGenerationStatus(connectionErrorMessage, true);
+                }
+                return null;
             }
 
             /* フォームデータの処理関数 */
@@ -4159,13 +4482,8 @@ sequenceDiagram
                 if (isGenerating) return;
                 const generationStart = performance.now();
 
-                // オプション設定を取得
-                networkOption = {
-                    visual : document.querySelector('input[name="visual"]:checked').value,
-                    graph  : document.querySelector('input[name="graph"]:checked').value,
-                    search : document.querySelector('input[name="num-k"]:checked').value,
-                    removeOverlaps: document.querySelector("#remove-overlaps").checked
-                }
+                const isRestoring = isRestoringConditions;
+                isRestoringConditions = false;
 
                 setGenerating(true);
                 setGenerationStatus("");
@@ -4179,21 +4497,15 @@ sequenceDiagram
                         return;
                     }
 
+                    networkOption = getNetworkOption(query);
+
                     // サーバー側に送信するクエリ文書
                     const uploadDocument = {
                         name       : `1 ${query.name}`,
                         normalText : query.text,
                         wakachiText: await getWakachiSentence(query.text)
                     };
-                    const requestPayload = {
-                        name: uploadDocument.name,
-                        normalText: uploadDocument.normalText,
-                        wakachiText: uploadDocument.wakachiText,
-                        networkType: networkOption.visual,
-                        graphType: networkOption.graph,
-                        searchNum: networkOption.search,
-                        removeOverlaps: networkOption.removeOverlaps
-                    };
+                    const requestPayload = createRequestPayload(uploadDocument, networkOption);
                     const validationResult = validateUploadDocument(uploadDocument, requestPayload);
                     if (!validationResult.valid) {
                         setGenerationStatus(`入力データが上限を超えています。${validationResult.errors.join("、")}`, true);
@@ -4212,9 +4524,11 @@ sequenceDiagram
                     const visualLabel = visualLabelMap[networkOption.visual] || networkOption.visual;
                     const graphLabel = graphLabelMap[networkOption.graph] || networkOption.graph;
                     setLatestGraphInfo(query, networkOption);
-                    const isTextInUrl = saveConditionsToUrl(query, networkOption);
+                    const isTextInUrl = saveConditionsToUrl(query, networkOption, isRestoring);
                     const overlapLabel = networkOption.removeOverlaps ? "・「重なり除去」" : "";
-                    setGenerationStatus(`「${query.name}」・「${visualLabel}」・「${graphLabel}」・「${networkOption.search}件」${overlapLabel}のグラフを「${generationSec}秒」で生成済み` +
+                    const rankingLabel = networkOption.ranking === "TFIDF" ? "" : `・「${rankingLabelMap[networkOption.ranking]}」`;
+                    const weightLabel = wordWeights.size > 0 ? `・「${wordWeights.size}語の重みを変更」` : "";
+                    setGenerationStatus(`「${query.name}」・「${visualLabel}」・「${graphLabel}」・「${networkOption.search}件」${overlapLabel}${rankingLabel}${weightLabel}のグラフを「${generationSec}秒」で生成済み` +
                         (isTextInUrl ? "" : `（文章が${maxUrlTextLength.toLocaleString("ja-JP")}文字を超えるため、URLに残したのは設定だけです）`));
                     updateLogGeneration(result.logRecord, {
                         fileName: query.name,
@@ -4222,6 +4536,7 @@ sequenceDiagram
                         graph: graphLabel,
                         search: `${networkOption.search}件`,
                         removeOverlaps: networkOption.removeOverlaps,
+                        ranking: networkOption.ranking,
                         elapsedMs: Math.round(generationMs),
                         elapsedSeconds: Number(generationSec)
                     });
@@ -4252,8 +4567,12 @@ sequenceDiagram
                 renderDebugPanel();
                 fitGraphHeight();
                 window.addEventListener("resize", fitGraphHeight);
-                // 開いているタブに別の検索条件のURLを貼り付けたときも、その条件で表示する
-                window.addEventListener("hashchange", () => location.reload());
+                renderRankings();
+                // 「戻る」「進む」と、開いているタブに別の検索条件のURLを貼り付けたとき
+                window.addEventListener("popstate", () => {
+                    if (isGenerating) location.reload();
+                    else restoreConditionsFromUrl();
+                });
                 restoreConditionsFromUrl();
                 // 表示設定と重なりの一覧は、ほかの場所を押すと閉じる
                 document.addEventListener("pointerdown", (event) => {

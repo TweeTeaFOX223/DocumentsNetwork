@@ -13,6 +13,8 @@ use serde::Serialize;
 
 use crate::rng::Rng;
 use crate::search::{Index, Vector};
+use crate::tokenizer::Tokenizer;
+use crate::topics::Topics;
 
 /// 各文書について、近傍の候補にする文書の数
 pub const NEIGHBORS: usize = 10;
@@ -75,6 +77,8 @@ pub struct Corpus {
     pub graph: Vec<Vec<usize>>,
     /// 線で結ぶ文書の組(小さい番号が先)
     pub edges: Vec<(usize, usize)>,
+    /// `edges`の順に並ぶ、2つの文書のコサイン類似度。似ていない文書をつなぐために加えた線では0
+    pub weights: Vec<f64>,
     /// 互いに近傍である組の数
     pub mutual_edges: usize,
     /// 全体をつなぐために加えた組の数
@@ -122,6 +126,7 @@ pub struct MapCache {
     corpus: OnceLock<Arc<Corpus>>,
     pivots: OnceLock<Arc<Pivots>>,
     layouts: [OnceLock<Arc<MapResult>>; 3],
+    topics: OnceLock<Arc<Topics>>,
 }
 
 impl MapCache {
@@ -129,6 +134,12 @@ impl MapCache {
         self.corpus
             .get_or_init(|| Arc::new(Corpus::build(index, labels)))
             .clone()
+    }
+
+    /// 自動で分けた話題。配置方法によらず同じになる。
+    pub fn topics(&self, index: &Index, labels: Labels, tokenizer: &Tokenizer) -> Arc<Topics> {
+        let corpus = self.corpus(index, labels);
+        self.topics.get_or_init(|| Arc::new(Topics::build(&corpus, index, tokenizer))).clone()
     }
 
     pub fn layout(&self, index: &Index, labels: Labels, kind: MapLayout) -> Arc<MapResult> {
@@ -180,10 +191,12 @@ impl Corpus {
 
         let mut sets = Sets::new(n);
         let mut edges = Vec::new();
+        let mut weights = Vec::new();
         for (i, row) in neighbors.iter().enumerate() {
-            for &(j, _) in row {
+            for &(j, similarity) in row {
                 if i < j && is_neighbor(j, i) {
                     edges.push((i, j));
+                    weights.push(similarity);
                     sets.union(i, j);
                 }
             }
@@ -198,9 +211,10 @@ impl Corpus {
             .flat_map(|(i, row)| row.iter().map(move |&(j, s)| (i.min(j), i.max(j), s)))
             .collect();
         candidates.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.cmp(&b.0)).then(a.1.cmp(&b.1)));
-        for (i, j, _) in candidates {
+        for (i, j, similarity) in candidates {
             if sets.union(i, j) {
                 edges.push((i, j));
+                weights.push(similarity);
             }
         }
         // 似ている文書が1つもない文書は、最も大きな塊につなぐ
@@ -208,6 +222,7 @@ impl Corpus {
             for i in 0..n {
                 if sets.union(root, i) {
                     edges.push((root.min(i), root.max(i)));
+                    weights.push(0.0);
                 }
             }
         }
@@ -225,6 +240,7 @@ impl Corpus {
         Self {
             graph,
             edges,
+            weights,
             mutual_edges,
             added_edges,
             groups,

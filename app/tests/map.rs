@@ -71,6 +71,11 @@ async fn 地図は全文書の座標と全体をつなぐ線を返す() {
         // テスト用の文書名(「文書 0.txt」など)は分類の形式に合わないため、色分けしない
         assert_eq!(body["groupNames"], serde_json::json!(["すべての文書"]));
         assert!(body["groups"].as_array().unwrap().iter().all(|g| g == 0));
+        // 自動で分けた話題は、全文書に付く
+        let topics = body["topics"].as_array().unwrap();
+        let topic_names = body["topicNames"].as_array().unwrap();
+        assert_eq!(topics.len(), 40);
+        assert!(topics.iter().all(|t| (t.as_u64().unwrap() as usize) < topic_names.len()), "{body}");
         for name in ["stress", "neighborhood", "overlap"] {
             let value = body["metrics"][name].as_f64().unwrap();
             assert!((0.0..=1.0).contains(&value), "{layout} {name} {value}");

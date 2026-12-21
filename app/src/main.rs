@@ -9,6 +9,7 @@ use clap::{Parser, Subcommand};
 use documents_network::collection;
 use documents_network::dataset::Dataset;
 use documents_network::validation::thousands;
+use documents_network::semantic::Embedding;
 use documents_network::server::{router, Access, App};
 use documents_network::tokenizer::Tokenizer;
 
@@ -35,6 +36,10 @@ struct Args {
     #[arg(long, value_name = "N", default_value_t = collection::DEFAULT_MAX_LOADED as u64,
           value_parser = clap::value_parser!(u64).range(1..))]
     max_loaded: u64,
+    /// 意味の近さも使う検索(論文外)のモデルを置いたフォルダ。
+    /// static-embedding-japaneseのtokenizer.jsonとmodel.safetensorsを置く
+    #[arg(long, value_name = "DIR")]
+    embedding: Option<PathBuf>,
     /// 待ち受けるアドレス。他のPCからも使う場合は0.0.0.0を指定する
     #[arg(long, default_value = "127.0.0.1")]
     host: String,
@@ -133,6 +138,11 @@ async fn run(args: Args) -> Result<(), String> {
         println!("警告があっても検索はできます。警告の一覧は、画面右上の「データ」からも確認できます。");
     }
 
+    let embedding = args.embedding.as_deref().map(Embedding::load).transpose()?;
+    if embedding.is_some() {
+        println!("意味のモデルを読み込みました。検索方法で「BM25＋意味」を選べます。");
+    }
+
     let store = args.store.unwrap_or_else(|| default_store(&directory));
     let mut app = App::new(dataset, tokenizer, args.seed);
     app.collections.set_max_loaded(usize::try_from(args.max_loaded).unwrap_or(usize::MAX));
@@ -154,6 +164,7 @@ async fn run(args: Args) -> Result<(), String> {
             app.collections.max_loaded()
         );
     }
+    app.embedding = embedding;
     app.write_token = args.write_token.filter(|token| !token.trim().is_empty());
     if app.write_token.is_some() {
         println!("APIでのデータの登録・削除には、このPCからでもトークンが必要です。");

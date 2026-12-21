@@ -481,6 +481,7 @@ dependencies = [
  "tokio",
  "tower",
  "tower-http",
+ "unicode-normalization",
  "utoipa",
 ]
 

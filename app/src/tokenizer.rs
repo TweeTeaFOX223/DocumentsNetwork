@@ -31,6 +31,28 @@ impl Tokenizer {
         Ok(words.join(" "))
     }
 
+    /// 話題の名前に使える単語(名詞か、2文字以上の英単語)かどうか。
+    pub fn is_topic_word(&self, word: &str) -> bool {
+        let characters = word.chars().count();
+        if word.is_ascii() {
+            return characters >= 2 && word.chars().all(|c| c.is_ascii_alphabetic());
+        }
+        // 1文字の単語は「犬」「車」などの漢字だけを使う
+        if characters == 1 && !word.chars().all(|c| matches!(c, '\u{4e00}'..='\u{9fff}')) {
+            return false;
+        }
+        let Ok(mut tokens) = self.0.segment(Cow::Borrowed(word)) else {
+            return false;
+        };
+        // 外部で分かち書きした単語は、内蔵の辞書では複数の名詞に分かれることがある
+        !tokens.is_empty()
+            && tokens.iter_mut().all(|token| match token.details().as_slice() {
+                ["名詞", kind, ..] => matches!(*kind, "一般" | "固有名詞" | "サ変接続" | "形容動詞語幹"),
+                ["UNK", ..] => word.chars().all(char::is_alphabetic),
+                _ => false,
+            })
+    }
+
     /// 複数の文書を、CPUのコア数に応じて並列に分かち書きする。
     pub fn wakachi_all(&self, documents: &[String]) -> Result<Vec<String>, String> {
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
@@ -109,6 +131,17 @@ mod tests {
         assert_eq!(tokenizer.wakachi("すもももももももものうち。").unwrap(), "すもも も もも も もも の うち");
         assert_eq!(tokenizer.wakachi("a smart phone").unwrap(), "a smart phone");
         assert_eq!(tokenizer.wakachi("！？").unwrap(), "");
+    }
+
+    #[test]
+    fn 話題の名前には名詞だけを使う() {
+        let tokenizer = Tokenizer::new().unwrap();
+        for word in ["映画", "犬", "スマートフォン", "android", "結婚"] {
+            assert!(tokenizer.is_topic_word(word), "{word}");
+        }
+        for word in ["の", "する", "こと", "それ", "0", "a", "、", "走る", "さん", "ー"] {
+            assert!(!tokenizer.is_topic_word(word), "{word}");
+        }
     }
 
     #[test]

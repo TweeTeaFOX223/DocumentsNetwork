@@ -1,5 +1,6 @@
 //! 画面の配信と、画面用のAPI。外部アプリ向けのAPIは`api`にある。
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -20,7 +21,8 @@ use crate::dataset::{parse_name, Dataset};
 use crate::graph::{self, Graph, GraphType};
 use crate::layout::{self, LayoutType, Point};
 use crate::overview::{self, Labels, MapLayout};
-use crate::search::{cosine, Hit, SearchResult};
+use crate::search::{cosine, Hit, Options, Ranking, SearchResult};
+use crate::semantic::{Embedding, Semantic};
 use crate::tokenizer::Tokenizer;
 use crate::validation::thousands;
 
@@ -28,6 +30,9 @@ use crate::validation::thousands;
 const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
 /// 表示する文書数の上限
 const MAX_NODES: usize = 1000;
+/// 重みを変えられる単語の数と、倍率の上限
+const MAX_WEIGHTS: usize = 100;
+const MAX_WEIGHT: f64 = 10.0;
 
 /// 実行ファイルに埋め込む画面のファイル。デバッグビルドでは、実行時にディスクから読む。
 #[derive(rust_embed::Embed)]
@@ -47,6 +52,18 @@ pub struct App {
     pub seed: Option<u32>,
     /// データを登録・削除するときに必要なトークン。`None`なら、このPCからだけトークンなしで許可する
     pub write_token: Option<String>,
+    /// 意味の近さの計算に使うモデル。`None`なら、`HYBRID`の検索はできない
+    pub embedding: Option<Embedding>,
+}
+
+/// 検索の条件。既定は論文の方法。
+#[derive(Default)]
+pub struct Conditions {
+    pub ranking: Ranking,
+    /// クエリ文書の単語の重みに掛ける倍率。0なら使わない
+    pub weights: HashMap<String, f64>,
+    /// 結果に含めない文書(0始まり)
+    pub exclude: Option<usize>,
 }
 
 /// 接続の制限。
@@ -90,12 +107,24 @@ pub struct GraphRequest {
     /// 検索対象のコレクション。省略時は`default`
     #[serde(default)]
     pub collection: Option<String>,
+    /// 順位の計算方法。`TFIDF`(論文の方法)、`BM25`、`HYBRID`。省略時は`TFIDF`
+    #[serde(default)]
+    pub ranking: Option<String>,
+    /// クエリ文書の単語の重みに掛ける倍率。0なら、その単語を使わない
+    #[serde(default)]
+    pub weights: HashMap<String, f64>,
+    /// 結果に含めない文書のデータ内の順番(1始まり)。検索対象の文書をクエリにしたとき、それ自身を除くのに使う
+    #[serde(default)]
+    pub exclude_document: Option<usize>,
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GraphResponse {
     pub edges: Vec<Edge>,
     pub nodes: Vec<Node>,
+    /// クエリ文書の単語と、重みに占める割合。大きい順に最大20語。`weights`を反映する前の値
+    pub query_words: Vec<Contribution>,
     /// 実際に使った乱数の種。リクエストの`seed`に指定すると同じ配置を再現できる
     pub seed: u32,
 }
@@ -121,7 +150,7 @@ pub struct Node {
     pub keyword: String,
     /// クエリ文書との類似度の順位。クエリ文書自身は0
     pub rank: usize,
-    /// クエリ文書とのコサイン類似度
+    /// クエリ文書との類似度(0から1)。`TFIDF`ではコサイン類似度
     pub query_similarity: f64,
     /// 類似度への貢献が大きい単語。大きい順に最大5語
     pub contributions: Vec<Contribution>,
@@ -145,7 +174,11 @@ pub struct Contribution {
 
 impl Contribution {
     pub fn list(hit: &Hit) -> Vec<Self> {
-        hit.top_words
+        Self::of(&hit.top_words)
+    }
+
+    fn of(words: &[(String, f64)]) -> Vec<Self> {
+        words
             .iter()
             .map(|(word, share)| Self { word: word.clone(), share: *share })
             .collect()
@@ -297,6 +330,10 @@ struct MapResponse<'a> {
     group_names: &'a [String],
     /// 分類の出どころ。`data`はデータの分類(CSVの列やフォルダ名)、`names`はファイル名から推定
     group_source: &'static str,
+    /// 文書ごとの、自動で分けた話題の番号
+    topics: &'a [usize],
+    /// 話題の名前。文書の多い順に並び、小さな話題をまとめた「その他」は最後になる
+    topic_names: &'a [String],
     seconds: f64,
     metrics: &'a overview::Metrics,
     graph: MapGraph,
@@ -333,13 +370,15 @@ async fn map_api(State(app): State<Arc<App>>, Query(query): Query<MapQuery>) -> 
         return response;
     }
     let shared = collection.clone();
+    let shared_app = app.clone();
     let work = move || {
         let dataset = &shared.dataset;
         let labels = Labels { names: &dataset.names, categories: dataset.categories.as_deref() };
         let corpus = shared.map.corpus(&dataset.index, labels);
-        (corpus, shared.map.layout(&dataset.index, labels, kind))
+        let topics = shared.map.topics(&dataset.index, labels, &shared_app.tokenizer);
+        (corpus, topics, shared.map.layout(&dataset.index, labels, kind))
     };
-    let (corpus, result) = match tokio::task::spawn_blocking(work).await {
+    let (corpus, topics, result) = match tokio::task::spawn_blocking(work).await {
         Ok(done) => done,
         Err(error) => {
             eprintln!("地図の計算が異常終了しました: {error}");
@@ -360,6 +399,8 @@ async fn map_api(State(app): State<Arc<App>>, Query(query): Query<MapQuery>) -> 
         groups: &corpus.groups,
         group_names: &corpus.group_names,
         group_source: if collection.dataset.categories.is_some() { "data" } else { "names" },
+        topics: &topics.groups,
+        topic_names: &topics.names,
         seconds: result.seconds,
         metrics: &result.metrics,
         graph: MapGraph {
@@ -432,7 +473,7 @@ impl App {
     /// `dataset`を`default`のコレクションにする。APIで登録したデータの保存先は、
     /// `collections.open_store`で後から決める。
     pub fn new(dataset: Dataset, tokenizer: Tokenizer, seed: Option<u32>) -> Self {
-        Self { collections: Collections::new(dataset), tokenizer, seed, write_token: None }
+        Self { collections: Collections::new(dataset), tokenizer, seed, write_token: None, embedding: None }
     }
 
     /// 名前を省略した場合は`default`。メモリになければ読み込むため、数秒待つことがある。
@@ -452,6 +493,34 @@ impl App {
         tokio::task::spawn_blocking(move || app.collection(Some(&name)))
             .await
             .map_err(|error| format!("コレクションの読み込みが異常終了しました: {error}"))?
+    }
+
+    /// 条件を確かめて検索する。`Err`は、条件の誤りの説明。
+    pub fn search(
+        &self,
+        collection: &Collection,
+        words: &str,
+        limit: usize,
+        conditions: Conditions,
+    ) -> Result<SearchResult, String> {
+        let Conditions { ranking, weights, exclude } = conditions;
+        if weights.len() > MAX_WEIGHTS {
+            return Err(format!("weightsに指定できる単語は{MAX_WEIGHTS}個までです。"));
+        }
+        if let Some((word, weight)) = weights.iter().find(|(_, w)| !(0.0..=MAX_WEIGHT).contains(*w)) {
+            return Err(format!("weightsの値は0から{MAX_WEIGHT}までにしてください: {word}は{weight}"));
+        }
+        let index = &collection.dataset.index;
+        let semantic = match (ranking, &self.embedding) {
+            (Ranking::Hybrid, None) => {
+                return Err("rankingのHYBRIDは、起動時に--embeddingで意味のモデルを指定したときだけ使えます。".to_owned());
+            }
+            (Ranking::Hybrid, Some(embedding)) => {
+                Some(Semantic::new(embedding, collection.semantic.get_or_init(|| embedding.documents(index))))
+            }
+            _ => None,
+        };
+        Ok(index.search_with(words, limit, &Options { ranking, weights, exclude, semantic }))
     }
 
     /// 検索結果からグラフを作り、座標を計算する。
@@ -488,6 +557,14 @@ impl App {
             .ok()
             .filter(|n| (2..=MAX_NODES).contains(n))
             .ok_or_else(|| invalid("searchNum", &request.search_num))?;
+        let ranking = match &request.ranking {
+            Some(name) => Ranking::parse(name).ok_or_else(|| invalid("ranking", name))?,
+            None => Ranking::default(),
+        };
+        let exclude = match request.exclude_document {
+            Some(id) => Some(id.checked_sub(1).ok_or_else(|| invalid("excludeDocument", "0"))?),
+            None => None,
+        };
 
         let wakachi = match request.wakachi_text {
             Some(text) => text,
@@ -500,7 +577,8 @@ impl App {
             ))
         })?;
         let dataset = &collection.dataset;
-        let result = dataset.index.search(&wakachi, limit);
+        let conditions = Conditions { ranking, weights: request.weights, exclude };
+        let result = self.search(&collection, &wakachi, limit, conditions).map_err(BadRequest)?;
         if result.hits.len() < 2 {
             return Err(BadRequest(
                 "クエリ文書と共通する単語を持つ文書が見つかりませんでした。".to_owned(),
@@ -551,7 +629,12 @@ impl App {
                 target_file_name: nodes[k].file_name.clone(),
             })
             .collect();
-        Ok(GraphResponse { edges, nodes, seed: placement.seed })
+        Ok(GraphResponse {
+            edges,
+            nodes,
+            query_words: Contribution::of(&result.query_words),
+            seed: placement.seed,
+        })
     }
 }
 

@@ -16,6 +16,9 @@ fn request(text: &str) -> GraphRequest {
         seed: Some(1),
         remove_overlaps: false,
         collection: None,
+        ranking: None,
+        weights: Default::default(),
+        exclude_document: None,
     }
 }
 
@@ -116,5 +119,42 @@ fn 不正な入力はエラーになる() {
     ];
     for request in invalid {
         assert!(app.generate(request).is_err());
+    }
+}
+
+#[test]
+fn 順位の計算方法と単語の重みと除く文書を指定できる() {
+    let app = app();
+    let run = |ranking: &str, weights: &[(&str, f64)], exclude_document| {
+        app.generate(GraphRequest {
+            ranking: Some(ranking.to_owned()),
+            weights: weights.iter().map(|&(word, weight)| (word.to_owned(), weight)).collect(),
+            exclude_document,
+            ..request("犬が公園で走る")
+        })
+    };
+    for ranking in ["TFIDF", "BM25"] {
+        let response = run(ranking, &[], None).unwrap();
+        assert_eq!(response.nodes[1].file_name, "文書 0.txt", "{ranking}");
+        assert!(response.nodes.iter().all(|n| (0.0..=1.000001).contains(&n.query_similarity)));
+        let words: Vec<&str> = response.query_words.iter().map(|c| c.word.as_str()).collect();
+        assert!(words.contains(&"犬") && words.contains(&"走る"), "{words:?}");
+
+        // 自分自身を除く。1は「文書 0.txt」
+        let response = run(ranking, &[], Some(1)).unwrap();
+        assert!(response.nodes.iter().all(|n| n.file_name != "文書 0.txt"), "{ranking}");
+
+        let response = run(ranking, &[("犬", 0.0), ("公園", 0.0)], None).unwrap();
+        assert!(response.nodes[1..].iter().all(|n| n.contributions.iter().all(|c| c.word != "犬" && c.word != "公園")));
+    }
+    for (ranking, weights, exclude, expected) in [
+        ("XX", vec![], None, "ranking"),
+        ("HYBRID", vec![], None, "--embedding"),
+        ("BM25", vec![("犬", -1.0)], None, "weights"),
+        ("BM25", vec![("犬", f64::NAN)], None, "weights"),
+        ("BM25", vec![], Some(0), "excludeDocument"),
+    ] {
+        let error = run(ranking, &weights, exclude).err().unwrap().0;
+        assert!(error.contains(expected), "{error}");
     }
 }
