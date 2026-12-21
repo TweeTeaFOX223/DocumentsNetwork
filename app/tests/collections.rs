@@ -10,6 +10,7 @@ use axum::body::{to_bytes, Body};
 use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode};
 use axum::Router;
+use documents_network::collection;
 use documents_network::server::{router, Access, App};
 use serde_json::{json, Value};
 use tower::ServiceExt;
@@ -34,7 +35,13 @@ fn server(name: &str, token: Option<&str>) -> Server {
     let store = std::env::temp_dir()
         .join(format!("documents-network-collections-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&store);
+    open(store, token, collection::DEFAULT_MAX_LOADED)
+}
+
+/// `store`に保存してあるコレクションを使うサーバー(起動し直したときと同じ)。
+fn open(store: PathBuf, token: Option<&str>, max_loaded: usize) -> Server {
     let mut app = common::app();
+    app.collections.set_max_loaded(max_loaded);
     let problems = app.collections.open_store(store.clone(), &app.tokenizer);
     assert!(problems.is_empty());
     app.write_token = token.map(str::to_owned);
@@ -140,20 +147,21 @@ async fn 登録したデータを検索でき再起動後も残り削除でき�
     assert_eq!(names, ["default", "news"]);
     assert_eq!(reply.body[0]["readOnly"], true);
     assert_eq!(reply.body[1]["documents"], 3);
+    assert_eq!(reply.body[1]["loaded"], true);
     let reply = server.get("/api/v1/collections/news").await;
     assert_eq!(reply.body["report"]["categories"][0]["name"], "スポーツ");
 
     // 保存したデータを、次の起動で読み込む
     let mut reopened = common::app();
     assert!(reopened.collections.open_store(server.store.clone(), &reopened.tokenizer).is_empty());
-    let news = reopened.collection(Some("news")).unwrap();
+    let news = reopened.collection(Some("news")).unwrap().unwrap();
     assert_eq!(news.dataset.texts[1], "サッカーの試合で\n決勝点が入った。");
     assert_eq!(news.dataset.categories.as_deref().unwrap(), ["スポーツ", "スポーツ", "料理"]);
 
     // 置き換えと削除
     let reply = server.put_json("news", LOCAL, json!({ "documents": [{ "text": "猫が鳴く" }] })).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
-    assert_eq!(server.app.collection(Some("news")).unwrap().dataset.names, ["1件目"]);
+    assert_eq!(server.app.collection(Some("news")).unwrap().unwrap().dataset.names, ["1件目"]);
     let reply = server.call("DELETE", "/api/v1/collections/news", LOCAL, &[], Body::empty()).await;
     assert_eq!(reply.status, StatusCode::NO_CONTENT);
     assert!(!server.store.join("news").exists());
@@ -177,7 +185,7 @@ async fn csvでも登録できる() {
         .await;
     assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
     assert_eq!(reply.body["report"]["format"], "csv");
-    let dataset = &server.app.collection(Some("animals")).unwrap().dataset;
+    let dataset = &server.app.collection(Some("animals")).unwrap().unwrap().dataset;
     assert_eq!(dataset.texts[0], "犬が走る、\r\nそして止まる");
 }
 
@@ -272,4 +280,50 @@ async fn 登録は8mbを超えても64mbまで受け付ける() {
     // ほかのAPIの上限は8MBのまま
     let reply = server.post("/api/v1/search", json!({ "text": "a".repeat(9 * 1024 * 1024) })).await;
     assert_eq!(reply.status, StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[tokio::test]
+async fn 使われたときに読み込み上限を超えたら外す() {
+    let server = server("lazy", None);
+    for name in ["a", "b", "c"] {
+        let reply = server.put_json(name, LOCAL, documents()).await;
+        assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    }
+    let loaded = |reply: &Reply| -> Vec<String> {
+        reply.body.as_array().unwrap().iter()
+            .filter(|c| c["loaded"] == true && c["readOnly"] == false)
+            .map(|c| c["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(loaded(&server.get("/api/v1/collections").await), ["b", "c"]);
+
+    // 起動し直すと、概要だけを読む。一覧、詳細、データの概要では読み込まない
+    let store = server.store.clone();
+    std::mem::forget(server); // 保存先を消さない
+    let server = open(store, None, 1);
+    let reply = server.get("/api/v1/collections").await;
+    assert_eq!(loaded(&reply), Vec::<String>::new());
+    assert_eq!(reply.body[1]["documents"], 3);
+    assert_eq!(server.get("/api/v1/collections/a").await.body["report"]["documents"], 3);
+    assert_eq!(server.get("/api/dataset?collection=a").await.body["documents"], 3);
+    assert_eq!(loaded(&server.get("/api/v1/collections").await), Vec::<String>::new());
+
+    // 検索すると読み込み、上限(1個)を超えたら古いものを外す
+    let reply = server.post("/api/v1/search", json!({ "text": "野球の試合", "collection": "a" })).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.body["results"][0]["name"], "野球.txt");
+    assert_eq!(loaded(&server.get("/api/v1/collections").await), ["a"]);
+    let reply = server.get("/api/map/documents/3?collection=b").await;
+    assert_eq!(reply.body["name"], "カレー.txt");
+    assert_eq!(loaded(&server.get("/api/v1/collections").await), ["b"]);
+    // defaultは常にメモリにある
+    let reply = server.post("/api/v1/search", json!({ "text": "野球の試合" })).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(loaded(&server.get("/api/v1/collections").await), ["b"]);
+
+    // 外したコレクションのファイルが壊れていたら、検索したときに500で知らせる
+    std::fs::write(server.store.join("c").join("documents.csv"), "name\nだけ\n").unwrap();
+    let reply = server.post("/api/v1/search", json!({ "text": "野球", "collection": "c" })).await;
+    assert_eq!(reply.status, StatusCode::INTERNAL_SERVER_ERROR, "{}", reply.body);
+    assert!(reply.body["detail"].as_str().unwrap().contains("コレクションcを読み込めません"), "{}", reply.body);
 }

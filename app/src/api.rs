@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use tower_http::cors::CorsLayer;
 use utoipa::{OpenApi, ToSchema};
 
-use crate::collection::{self, Collection, Refused, Saved};
+use crate::collection::{self, Collection, Refused, Saved, Summary};
 use crate::dataset::{self, Dataset};
 use crate::graph::GraphType;
 use crate::layout::{LayoutType, HEIGHT, WIDTH};
@@ -142,6 +142,8 @@ struct CollectionSummary {
     vocabulary: usize,
     /// 起動時に読み込んだデータ(`default`)で、APIでは変更できない
     read_only: bool,
+    /// 今メモリにあるかどうか。`false`なら、次に検索したときに読み込む(文書数によって数秒かかる)
+    loaded: bool,
     /// 検証の警告の種類の数
     warnings: usize,
 }
@@ -152,7 +154,9 @@ struct CollectionSummary {
 struct CollectionDetail {
     name: String,
     read_only: bool,
-    report: Report,
+    /// 登録したときの検証の結果
+    #[schema(value_type = Report)]
+    report: serde_json::Value,
 }
 
 fn default_limit() -> usize {
@@ -418,7 +422,7 @@ async fn health(State(app): State<Arc<App>>) -> Json<Health> {
     Json(Health {
         status: "ok",
         version: env!("CARGO_PKG_VERSION"),
-        documents: app.collection(None).map_or(0, |c| c.dataset.texts.len()),
+        documents: app.collections.default().dataset.texts.len(),
     })
 }
 
@@ -437,7 +441,7 @@ async fn search(
     State(app): State<Arc<App>>,
     Body(request): Body<SearchRequest>,
 ) -> Result<Json<SearchResponse>, Problem> {
-    let collection = collection_or_problem(&app, request.collection.as_deref())?;
+    let collection = collection_or_problem(&app, request.collection.as_deref()).await?;
     run(move || {
         let result = find(&app, &collection, &request.text, request.limit)?;
         let mut hits = result.hits.iter();
@@ -467,7 +471,7 @@ async fn graph(
     State(app): State<Arc<App>>,
     Body(request): Body<GraphRequest>,
 ) -> Result<Json<GraphResponse>, Problem> {
-    let collection = collection_or_problem(&app, request.collection.as_deref())?;
+    let collection = collection_or_problem(&app, request.collection.as_deref()).await?;
     run(move || {
         let result = find(&app, &collection, &request.text, request.limit)?;
         if result.hits.len() < 2 {
@@ -517,27 +521,37 @@ async fn graph(
     .await
 }
 
-fn collection_or_problem(app: &App, name: Option<&str>) -> Result<Arc<Collection>, Problem> {
-    app.collection(name).ok_or_else(|| {
-        Problem::new(
-            StatusCode::NOT_FOUND,
-            ProblemCode::CollectionNotFound,
-            format!(
-                "コレクションが見つかりません: {}。一覧は/api/v1/collectionsで確認できます。",
-                name.unwrap_or(collection::DEFAULT)
-            ),
-        )
-    })
+fn not_found(name: Option<&str>) -> Problem {
+    Problem::new(
+        StatusCode::NOT_FOUND,
+        ProblemCode::CollectionNotFound,
+        format!(
+            "コレクションが見つかりません: {}。一覧は/api/v1/collectionsで確認できます。",
+            name.unwrap_or(collection::DEFAULT)
+        ),
+    )
 }
 
-fn summary(collection: &Collection) -> CollectionSummary {
-    let report = &collection.dataset.report;
+/// メモリになければ読み込む。
+async fn collection_or_problem(app: &Arc<App>, name: Option<&str>) -> Result<Arc<Collection>, Problem> {
+    match app.collection_async(name).await {
+        Ok(Some(collection)) => Ok(collection),
+        Ok(None) => Err(not_found(name)),
+        Err(message) => {
+            eprintln!("{message}");
+            Err(Problem::new(StatusCode::INTERNAL_SERVER_ERROR, ProblemCode::Internal, message))
+        }
+    }
+}
+
+fn summary(summary: Summary) -> CollectionSummary {
     CollectionSummary {
-        name: collection.name.clone(),
-        documents: collection.dataset.texts.len(),
-        vocabulary: collection.dataset.index.vocabulary(),
-        read_only: collection.read_only,
-        warnings: report.warnings.len(),
+        name: summary.name,
+        documents: summary.documents,
+        vocabulary: summary.vocabulary,
+        read_only: summary.read_only,
+        loaded: summary.loaded,
+        warnings: summary.warnings,
     }
 }
 
@@ -550,7 +564,7 @@ fn summary(collection: &Collection) -> CollectionSummary {
     responses((status = 200, body = [CollectionSummary]))
 )]
 async fn list_collections(State(app): State<Arc<App>>) -> Json<Vec<CollectionSummary>> {
-    Json(app.collections.list().iter().map(|c| summary(c)).collect())
+    Json(app.collections.list().into_iter().map(summary).collect())
 }
 
 /// コレクションの概要と検証の結果
@@ -567,12 +581,8 @@ async fn get_collection(
     State(app): State<Arc<App>>,
     Path(name): Path<String>,
 ) -> Result<Json<CollectionDetail>, Problem> {
-    let collection = collection_or_problem(&app, Some(&name))?;
-    Ok(Json(CollectionDetail {
-        name: collection.name.clone(),
-        read_only: collection.read_only,
-        report: collection.dataset.report.clone(),
-    }))
+    let summary = app.collections.summary(&name).ok_or_else(|| not_found(Some(&name)))?;
+    Ok(Json(CollectionDetail { name, read_only: summary.read_only, report: (*summary.report).clone() }))
 }
 
 /// コレクションの登録と置き換え
@@ -672,7 +682,7 @@ async fn put_collection(
             dataset::parse_csv(&text, std::path::Path::new(label), shift_jis).map_err(invalid_data)?
         };
         let dataset = Dataset::build(source, start, &app.tokenizer).map_err(invalid_data)?;
-        let report = dataset.report.clone();
+        let report = serde_json::to_value(&dataset.report).unwrap_or_default();
         let status = match app.collections.save(&name, dataset).map_err(refused)? {
             Saved::Created => StatusCode::CREATED,
             Saved::Replaced => StatusCode::OK,

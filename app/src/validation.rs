@@ -301,7 +301,7 @@ fn compare_wakachi(
 }
 
 /// 3桁ごとにカンマを入れる。
-fn thousands(n: usize) -> String {
+pub fn thousands(n: usize) -> String {
     let digits = n.to_string();
     let mut result = String::new();
     for (i, c) in digits.chars().enumerate() {

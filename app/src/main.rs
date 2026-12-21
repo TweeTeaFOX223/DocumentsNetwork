@@ -6,7 +6,9 @@ use std::sync::Arc;
 use axum::http::uri::{Authority, Uri};
 use axum::http::HeaderValue;
 use clap::{Parser, Subcommand};
+use documents_network::collection;
 use documents_network::dataset::Dataset;
+use documents_network::validation::thousands;
 use documents_network::server::{router, Access, App};
 use documents_network::tokenizer::Tokenizer;
 
@@ -27,6 +29,11 @@ struct Args {
     /// 指定しなければ、このPCからだけ登録・削除できる
     #[arg(long, value_name = "TOKEN", env = "DOCUMENTS_NETWORK_WRITE_TOKEN", hide_env_values = true)]
     write_token: Option<String>,
+    /// 同時にメモリに置く、APIで登録したデータの数(--dataのデータは数えない)。
+    /// 超えたら、最も長く使われていないものをメモリから外し、次に使うときに読み込み直す
+    #[arg(long, value_name = "N", default_value_t = collection::DEFAULT_MAX_LOADED as u64,
+          value_parser = clap::value_parser!(u64).range(1..))]
+    max_loaded: u64,
     /// 待ち受けるアドレス。他のPCからも使う場合は0.0.0.0を指定する
     #[arg(long, default_value = "127.0.0.1")]
     host: String,
@@ -120,6 +127,7 @@ async fn run(args: Args) -> Result<(), String> {
 
     let store = args.store.unwrap_or_else(|| default_store(&directory));
     let mut app = App::new(dataset, tokenizer, args.seed);
+    app.collections.set_max_loaded(usize::try_from(args.max_loaded).unwrap_or(usize::MAX));
     for problem in app.collections.open_store(store.clone(), &app.tokenizer) {
         eprintln!("警告: {problem}");
     }
@@ -128,11 +136,15 @@ async fn run(args: Args) -> Result<(), String> {
         .list()
         .iter()
         .filter(|c| !c.read_only)
-        .map(|c| format!("{}({}件)", c.name, c.dataset.texts.len()))
+        .map(|c| format!("{}({}件)", c.name, thousands(c.documents)))
         .collect();
     println!("APIで登録したデータの保存先: {}", store.display());
     if !stored.is_empty() {
         println!("APIで登録したデータ: {}", stored.join("、"));
+        println!(
+            "登録したデータは、使われたときに読み込みます(メモリに置くのは最大{}個)。",
+            app.collections.max_loaded()
+        );
     }
     if args.write_token.is_some() {
         println!("このPC以外からも、トークンを付ければAPIでデータを登録・削除できます。");

@@ -2,11 +2,18 @@
 //!
 //! 起動時に`--data`から読み込んだデータを`default`とし、APIでは変更できないようにする。
 //! APIで登録したデータは、保存先のフォルダ(既定は`0_collections`)に
-//! `<名前>/documents.csv`として保存し、次に起動したときにも読み込む。
+//! `<名前>/documents.csv`(文書)と`<名前>/report.json`(検証の結果)として保存する。
+//!
+//! 登録したコレクションは、使われたときに読み込む。メモリに置くのは最大`max_loaded`個で、
+//! 超えたら最も長く使われていないものを外す。`default`は常にメモリに置く。
+//! 外したコレクションを検索中の要求は、そのまま最後まで続く(`Arc`で持っているため)。
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use serde_json::Value;
 
 use crate::dataset::Dataset;
 use crate::overview::MapCache;
@@ -16,6 +23,10 @@ use crate::tokenizer::Tokenizer;
 pub const DEFAULT: &str = "default";
 /// 保存先のフォルダで、1つのコレクションの文書を書くファイル
 pub const FILE: &str = "documents.csv";
+/// 検証の結果を書くファイル。起動時はこれだけを読み、文書は使われたときに読み込む
+pub const REPORT: &str = "report.json";
+/// 同時にメモリに置く、登録したコレクションの数の既定値(`default`は数えない)
+pub const DEFAULT_MAX_LOADED: usize = 2;
 /// 名前の長さの上限
 const MAX_NAME: usize = 64;
 /// Windowsでフォルダ名に使えない名前
@@ -31,6 +42,22 @@ pub struct Collection {
     pub map: MapCache,
     /// `--data`から読み込んだもの。APIでは変更できない
     pub read_only: bool,
+}
+
+/// メモリに読み込まなくても分かる、コレクションの概要。
+#[derive(Clone, Debug)]
+pub struct Summary {
+    pub name: String,
+    pub read_only: bool,
+    /// 今メモリにあるかどうか
+    pub loaded: bool,
+    pub documents: usize,
+    /// 単語の種類
+    pub vocabulary: usize,
+    /// 検証の警告の種類の数
+    pub warnings: usize,
+    /// 登録したとき(または概要を作り直したとき)の検証の結果。`validation::Report`をJSONにしたもの
+    pub report: Arc<Value>,
 }
 
 /// 登録の結果。
@@ -54,31 +81,101 @@ pub enum Refused {
     Failed(String),
 }
 
+/// 保存先にある、登録したコレクション1つ。
+struct Entry {
+    summary: Summary,
+    loaded: Option<Arc<Collection>>,
+    /// 最後に使った順番。大きいほど新しい
+    last_used: u64,
+    /// 読み込み・登録・削除を、コレクションごとに1つずつ行うための鍵。
+    /// 同時に同じコレクションを求められても、読み込みは1回で済む
+    gate: Arc<Mutex<()>>,
+}
+
 pub struct Collections {
-    items: RwLock<BTreeMap<String, Arc<Collection>>>,
+    default: Arc<Collection>,
+    default_summary: Summary,
+    entries: Mutex<BTreeMap<String, Entry>>,
     /// APIで登録したデータの保存先。`None`ならAPIでは登録できない
     store: Option<PathBuf>,
     /// 登録と削除を1つずつ行い、保存先のファイルを同時に書き換えないようにする
     writing: Mutex<()>,
+    max_loaded: usize,
+    clock: AtomicU64,
+}
+
+/// 鍵を持っていたスレッドが異常終了しても、続けて使う(守っているデータは常に整合している)。
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn summarize(name: &str, read_only: bool, report: Value) -> Summary {
+    let number = |key: &str| report.get(key).and_then(Value::as_u64).unwrap_or(0) as usize;
+    Summary {
+        name: name.to_owned(),
+        read_only,
+        loaded: false,
+        documents: number("documents"),
+        vocabulary: number("vocabulary"),
+        warnings: report.get("warnings").and_then(Value::as_array).map_or(0, Vec::len),
+        report: Arc::new(report),
+    }
+}
+
+fn report_of(dataset: &Dataset) -> Value {
+    serde_json::to_value(&dataset.report).unwrap_or(Value::Null)
+}
+
+/// `report.json`を読む。`documents.csv`の方が新しい(手で書き換えた)場合や、読めない場合は`None`。
+fn read_report(directory: &Path) -> Option<Value> {
+    let modified = |file: &str| std::fs::metadata(directory.join(file)).and_then(|m| m.modified()).ok();
+    if modified(REPORT)? < modified(FILE)? {
+        return None;
+    }
+    let report: Value = serde_json::from_slice(&std::fs::read(directory.join(REPORT)).ok()?).ok()?;
+    report.get("documents")?.as_u64()?;
+    Some(report)
+}
+
+fn write_report(directory: &Path, report: &Value) -> Result<(), String> {
+    let failed = |e: &dyn std::fmt::Display| format!("{}に保存できません: {e}", directory.join(REPORT).display());
+    let bytes = serde_json::to_vec_pretty(report).map_err(|e| failed(&e))?;
+    let temporary = directory.join(format!("{REPORT}.tmp"));
+    std::fs::write(&temporary, bytes).map_err(|e| failed(&e))?;
+    std::fs::rename(&temporary, directory.join(REPORT)).map_err(|e| failed(&e))
 }
 
 impl Collections {
     pub fn new(default: Dataset) -> Self {
-        let collection = Collection {
-            name: DEFAULT.to_owned(),
-            dataset: default,
-            map: MapCache::default(),
-            read_only: true,
+        let default_summary = Summary {
+            loaded: true,
+            ..summarize(DEFAULT, true, report_of(&default))
         };
+        let collection =
+            Collection { name: DEFAULT.to_owned(), dataset: default, map: MapCache::default(), read_only: true };
         Self {
-            items: RwLock::new(BTreeMap::from([(DEFAULT.to_owned(), Arc::new(collection))])),
+            default: Arc::new(collection),
+            default_summary,
+            entries: Mutex::new(BTreeMap::new()),
             store: None,
             writing: Mutex::new(()),
+            max_loaded: DEFAULT_MAX_LOADED,
+            clock: AtomicU64::new(0),
         }
     }
 
-    /// 保存先を決め、保存してあるコレクションを読み込む。
+    /// 同時にメモリに置く、登録したコレクションの数(1以上)。
+    pub fn set_max_loaded(&mut self, max_loaded: usize) {
+        self.max_loaded = max_loaded.max(1);
+    }
+
+    pub fn max_loaded(&self) -> usize {
+        self.max_loaded
+    }
+
+    /// 保存先を決め、保存してあるコレクションの概要を読む。文書は使われたときに読み込む。
     ///
+    /// `report.json`がない(手で置いた)か、`documents.csv`より古い場合は、一度読み込んで作り直す。
     /// 読み込めなかったコレクションは飛ばし、その理由を返す。保存先がまだなければ何もしない
     /// (最初に登録したときに作る)。
     pub fn open_store(&mut self, store: PathBuf, tokenizer: &Tokenizer) -> Vec<String> {
@@ -91,16 +188,29 @@ impl Collections {
             .map(|entry| (entry.file_name().to_string_lossy().into_owned(), entry.path()))
             .collect();
         directories.sort();
+        let entries = self.entries.get_mut().unwrap_or_else(|e| e.into_inner());
         for (name, directory) in directories {
             if check_name(&name).is_err() || !directory.join(FILE).is_file() {
                 continue;
             }
-            match Dataset::load(&directory.join(FILE), tokenizer) {
-                Ok(dataset) => {
-                    self.insert(&name, dataset);
-                }
-                Err(message) => problems.push(format!("{name}を読み込めません: {message}")),
-            }
+            let report = match read_report(&directory) {
+                Some(report) => report,
+                None => match Dataset::load(&directory.join(FILE), tokenizer) {
+                    Ok(dataset) => {
+                        let report = report_of(&dataset);
+                        if let Err(message) = write_report(&directory, &report) {
+                            problems.push(message);
+                        }
+                        report
+                    }
+                    Err(message) => {
+                        problems.push(format!("{name}を読み込めません: {message}"));
+                        continue;
+                    }
+                },
+            };
+            let summary = summarize(&name, false, report);
+            entries.insert(name, Entry { summary, loaded: None, last_used: 0, gate: Arc::default() });
         }
         self.store = Some(store);
         problems
@@ -110,52 +220,155 @@ impl Collections {
         self.store.as_deref()
     }
 
-    pub fn get(&self, name: &str) -> Option<Arc<Collection>> {
-        self.items.read().unwrap_or_else(|e| e.into_inner()).get(name).cloned()
+    /// 起動時に`--data`から読み込んだコレクション。
+    pub fn default(&self) -> &Arc<Collection> {
+        &self.default
     }
 
-    /// 名前の順。`default`も含む。
-    pub fn list(&self) -> Vec<Arc<Collection>> {
-        self.items.read().unwrap_or_else(|e| e.into_inner()).values().cloned().collect()
+    fn tick(&self) -> u64 {
+        self.clock.fetch_add(1, Ordering::Relaxed) + 1
     }
 
+    /// 概要。文書は読み込まない。
+    pub fn summary(&self, name: &str) -> Option<Summary> {
+        if name == DEFAULT {
+            return Some(self.default_summary.clone());
+        }
+        lock(&self.entries).get(name).map(|entry| Summary { loaded: entry.loaded.is_some(), ..entry.summary.clone() })
+    }
+
+    /// 名前の順。`default`も含む。文書は読み込まない。
+    pub fn list(&self) -> Vec<Summary> {
+        let entries = lock(&self.entries);
+        let mut list: Vec<Summary> = entries
+            .values()
+            .map(|entry| Summary { loaded: entry.loaded.is_some(), ..entry.summary.clone() })
+            .collect();
+        list.push(self.default_summary.clone());
+        list.sort_by(|a, b| a.name.cmp(&b.name));
+        list
+    }
+
+    /// メモリにあれば返す。読み込みはしない(`None`なら、ないかメモリにない)。
+    pub fn loaded(&self, name: &str) -> Option<Arc<Collection>> {
+        if name == DEFAULT {
+            return Some(self.default.clone());
+        }
+        let mut entries = lock(&self.entries);
+        let entry = entries.get_mut(name)?;
+        let collection = entry.loaded.clone()?;
+        entry.last_used = self.tick();
+        Some(collection)
+    }
+
+    /// メモリになければ保存先から読み込んで返す。読み込みには、文書数によって数秒かかる。
+    ///
+    /// `Ok(None)`はコレクションがないこと、`Err`は保存したファイルを読み込めないことを表す。
+    pub fn get(&self, name: &str, tokenizer: &Tokenizer) -> Result<Option<Arc<Collection>>, String> {
+        loop {
+            let gate = {
+                if let Some(collection) = self.loaded(name) {
+                    return Ok(Some(collection));
+                }
+                match lock(&self.entries).get(name) {
+                    Some(entry) => entry.gate.clone(),
+                    None => return Ok(None),
+                }
+            };
+            let _loading = lock(&gate);
+            // 鍵を待つ間に、ほかの要求が読み込んだか、削除して登録し直したかもしれない
+            match lock(&self.entries).get(name) {
+                None => return Ok(None),
+                Some(entry) if !Arc::ptr_eq(&entry.gate, &gate) => continue,
+                Some(entry) if entry.loaded.is_some() => continue,
+                Some(_) => {}
+            }
+            let store = self.store.as_ref().ok_or_else(|| "保存先がありません。".to_owned())?;
+            let dataset = Dataset::load(&store.join(name).join(FILE), tokenizer)
+                .map_err(|message| format!("コレクション{name}を読み込めません: {message}"))?;
+            let collection = Arc::new(Collection {
+                name: name.to_owned(),
+                dataset,
+                map: MapCache::default(),
+                read_only: false,
+            });
+            // 鍵を持っている間は、登録も削除もされない
+            self.install(name, None, collection.clone());
+            return Ok(Some(collection));
+        }
+    }
+
+    /// メモリに置き、上限を超えたら最も長く使われていないものを外す。
+    fn install(&self, name: &str, summary: Option<Summary>, collection: Arc<Collection>) {
+        let mut entries = lock(&self.entries);
+        let last_used = self.tick();
+        match entries.get_mut(name) {
+            Some(entry) => {
+                if let Some(summary) = summary {
+                    entry.summary = summary;
+                }
+                entry.loaded = Some(collection);
+                entry.last_used = last_used;
+            }
+            None => {
+                let summary = summary.expect("新しいコレクションには概要がある");
+                let entry = Entry { summary, loaded: Some(collection), last_used, gate: Arc::default() };
+                entries.insert(name.to_owned(), entry);
+            }
+        }
+        loop {
+            let loaded: Vec<(&String, u64)> = entries
+                .iter()
+                .filter(|(_, entry)| entry.loaded.is_some())
+                .map(|(key, entry)| (key, entry.last_used))
+                .collect();
+            if loaded.len() <= self.max_loaded {
+                break;
+            }
+            let oldest = loaded
+                .into_iter()
+                .filter(|(key, _)| key.as_str() != name)
+                .min_by_key(|&(_, used)| used)
+                .map(|(key, _)| key.clone());
+            match oldest {
+                Some(key) => entries.get_mut(&key).expect("一覧にある").loaded = None,
+                None => break,
+            }
+        }
+    }
+
+    /// 保存先に書き込んでから、検索に使うデータを差し替える。差し替えたデータはメモリに置く。
+    ///
     /// 検索中の要求は古いデータで続き、次の要求から新しいデータを使う。
-    fn insert(&self, name: &str, dataset: Dataset) -> Option<Arc<Collection>> {
-        let collection =
-            Collection { name: name.to_owned(), dataset, map: MapCache::default(), read_only: false };
-        self.items
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(name.to_owned(), Arc::new(collection))
-    }
-
-    /// 保存先に書き込んでから、検索に使うデータを差し替える。
     pub fn save(&self, name: &str, dataset: Dataset) -> Result<Saved, Refused> {
         let directory = self.writable(name)?;
-        let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+        let _writing = lock(&self.writing);
+        let gate = lock(&self.entries).get(name).map(|entry| entry.gate.clone());
+        let _loading = gate.as_ref().map(|gate| lock(gate));
         std::fs::create_dir_all(&directory).map_err(|e| {
             Refused::Failed(format!("{}を作れません: {e}", directory.display()))
         })?;
         dataset.save_csv(&directory.join(FILE)).map_err(Refused::Failed)?;
-        Ok(match self.insert(name, dataset) {
-            Some(_) => Saved::Replaced,
-            None => Saved::Created,
-        })
+        let report = report_of(&dataset);
+        write_report(&directory, &report).map_err(Refused::Failed)?;
+        let collection =
+            Arc::new(Collection { name: name.to_owned(), dataset, map: MapCache::default(), read_only: false });
+        self.install(name, Some(summarize(name, false, report)), collection);
+        Ok(if gate.is_some() { Saved::Replaced } else { Saved::Created })
     }
 
     /// 保存先から削除し、検索に使えないようにする。
     pub fn delete(&self, name: &str) -> Result<(), Refused> {
         let directory = self.writable(name)?;
-        let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-        if self.get(name).is_none() {
-            return Err(Refused::NotFound);
-        }
+        let _writing = lock(&self.writing);
+        let gate = lock(&self.entries).get(name).map(|entry| entry.gate.clone()).ok_or(Refused::NotFound)?;
+        let _loading = lock(&gate);
         if directory.exists() {
             std::fs::remove_dir_all(&directory).map_err(|e| {
                 Refused::Failed(format!("{}を削除できません: {e}", directory.display()))
             })?;
         }
-        self.items.write().unwrap_or_else(|e| e.into_inner()).remove(name);
+        lock(&self.entries).remove(name);
         Ok(())
     }
 
@@ -219,12 +432,21 @@ mod tests {
         Dataset::build(from_documents(documents), Instant::now(), tokenizer).unwrap()
     }
 
+    fn temporary_store(label: &str) -> PathBuf {
+        let store = std::env::temp_dir()
+            .join(format!("documents-network-store-{label}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&store);
+        store
+    }
+
+    fn loaded(collections: &Collections) -> Vec<String> {
+        collections.list().into_iter().filter(|s| s.loaded && !s.read_only).map(|s| s.name).collect()
+    }
+
     #[test]
     fn 保存したデータを次の起動で読み込む() {
         let tokenizer = Tokenizer::new().unwrap();
-        let store =
-            std::env::temp_dir().join(format!("documents-network-store-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&store);
+        let store = temporary_store("reopen");
 
         let mut collections = Collections::new(dataset(&["既定の文書"], &tokenizer));
         assert_eq!(collections.save("news", dataset(&["犬"], &tokenizer)), Err(Refused::NoStore));
@@ -234,21 +456,111 @@ mod tests {
         assert_eq!(collections.save("news", dataset(&texts, &tokenizer)), Ok(Saved::Replaced));
         assert_eq!(collections.save("default", dataset(&texts, &tokenizer)), Err(Refused::ReadOnly));
         assert!(matches!(collections.save("News", dataset(&texts, &tokenizer)), Err(Refused::InvalidName(_))));
+        assert!(store.join("news").join(REPORT).is_file());
 
+        // 次の起動では概要だけを読み、文書は使われたときに読み込む
         let mut reopened = Collections::new(dataset(&["既定の文書"], &tokenizer));
         assert!(reopened.open_store(store.clone(), &tokenizer).is_empty());
-        let news = reopened.get("news").unwrap();
+        let summary = reopened.summary("news").unwrap();
+        assert_eq!((summary.documents, summary.loaded, summary.read_only), (2, false, false));
+        assert!(reopened.loaded("news").is_none());
+        let news = reopened.get("news", &tokenizer).unwrap().unwrap();
         assert_eq!(news.dataset.texts, texts);
         assert_eq!(news.dataset.names, ["d0", "d1"]);
         assert_eq!(news.dataset.categories.as_deref().unwrap(), ["分類", ""]);
         assert!(!news.read_only);
-        let names: Vec<String> = reopened.list().iter().map(|c| c.name.clone()).collect();
+        assert!(reopened.summary("news").unwrap().loaded);
+        let names: Vec<String> = reopened.list().into_iter().map(|c| c.name).collect();
         assert_eq!(names, ["default", "news"]);
+        assert!(reopened.get("nothing", &tokenizer).unwrap().is_none());
 
         assert_eq!(reopened.delete("news"), Ok(()));
         assert_eq!(reopened.delete("news"), Err(Refused::NotFound));
         assert_eq!(reopened.delete("default"), Err(Refused::ReadOnly));
         assert!(!store.join("news").exists());
+        assert!(reopened.get("news", &tokenizer).unwrap().is_none());
+        std::fs::remove_dir_all(&store).unwrap();
+    }
+
+    #[test]
+    fn 上限を超えたら最も長く使われていないものを外す() {
+        let tokenizer = Tokenizer::new().unwrap();
+        let store = temporary_store("limit");
+        let mut collections = Collections::new(dataset(&["既定の文書"], &tokenizer));
+        collections.set_max_loaded(2);
+        collections.open_store(store.clone(), &tokenizer);
+        for name in ["a", "b", "c"] {
+            collections.save(name, dataset(&[name, "共通"], &tokenizer)).unwrap();
+        }
+        // 登録した順に使ったことになり、最も古いaを外す
+        assert_eq!(loaded(&collections), ["b", "c"]);
+
+        // 外す前に取り出したものは、外した後も使える
+        let b = collections.loaded("b").unwrap();
+        let a = collections.get("a", &tokenizer).unwrap().unwrap();
+        assert_eq!(loaded(&collections), ["a", "b"]);
+        assert_eq!(a.dataset.texts, ["a", "共通"]);
+        collections.get("c", &tokenizer).unwrap().unwrap();
+        assert_eq!(loaded(&collections), ["a", "c"]);
+        assert_eq!(b.dataset.texts, ["b", "共通"]);
+        assert!(collections.default().dataset.texts.len() == 1);
+
+        // 上限は1以上
+        collections.set_max_loaded(0);
+        collections.get("b", &tokenizer).unwrap().unwrap();
+        assert_eq!(loaded(&collections), ["b"]);
+        std::fs::remove_dir_all(&store).unwrap();
+    }
+
+    #[test]
+    fn 同時に求められても読み込みは1回() {
+        let tokenizer = Tokenizer::new().unwrap();
+        let store = temporary_store("concurrent");
+        let mut first = Collections::new(dataset(&["既定の文書"], &tokenizer));
+        first.open_store(store.clone(), &tokenizer);
+        first.save("news", dataset(&["犬", "猫"], &tokenizer)).unwrap();
+
+        let mut collections = Collections::new(dataset(&["既定の文書"], &tokenizer));
+        collections.open_store(store.clone(), &tokenizer);
+        let found: Vec<Arc<Collection>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..4)
+                .map(|_| scope.spawn(|| collections.get("news", &tokenizer).unwrap().unwrap()))
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        assert!(found.iter().all(|c| Arc::ptr_eq(c, &found[0])));
+        std::fs::remove_dir_all(&store).unwrap();
+    }
+
+    #[test]
+    fn 概要がないか古ければ作り直す() {
+        let tokenizer = Tokenizer::new().unwrap();
+        let store = temporary_store("report");
+        // 手で置いたCSV(report.jsonがない)
+        std::fs::create_dir_all(store.join("manual")).unwrap();
+        std::fs::write(store.join("manual").join(FILE), "text\n犬が走る\n猫が鳴く\n鳥が飛ぶ\n").unwrap();
+        let mut collections = Collections::new(dataset(&["既定の文書"], &tokenizer));
+        assert!(collections.open_store(store.clone(), &tokenizer).is_empty());
+        assert_eq!(collections.summary("manual").unwrap().documents, 3);
+        assert!(store.join("manual").join(REPORT).is_file());
+
+        // CSVを書き換えると、report.jsonより新しくなる
+        let csv = store.join("manual").join(FILE);
+        std::fs::write(&csv, "text\n犬が走る\n").unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(10);
+        std::fs::File::options().write(true).open(&csv).unwrap().set_modified(later).unwrap();
+        let mut reopened = Collections::new(dataset(&["既定の文書"], &tokenizer));
+        assert!(reopened.open_store(store.clone(), &tokenizer).is_empty());
+        assert_eq!(reopened.summary("manual").unwrap().documents, 1);
+
+        // 読み込めないCSVは飛ばす
+        std::fs::create_dir_all(store.join("broken")).unwrap();
+        std::fs::write(store.join("broken").join(FILE), "name\nだけ\n").unwrap();
+        let mut third = Collections::new(dataset(&["既定の文書"], &tokenizer));
+        let problems = third.open_store(store.clone(), &tokenizer);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].starts_with("brokenを読み込めません"));
+        assert!(third.summary("broken").is_none());
         std::fs::remove_dir_all(&store).unwrap();
     }
 }

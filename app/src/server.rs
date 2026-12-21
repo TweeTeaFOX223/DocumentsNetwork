@@ -255,6 +255,12 @@ struct CollectionQuery {
     collection: Option<String>,
 }
 
+/// 保存したコレクションを読み込めないときの応答。
+fn load_failed(message: String) -> Response {
+    eprintln!("{message}");
+    (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": message }))).into_response()
+}
+
 /// コレクションが見つからないときの応答。
 fn no_collection(name: Option<&str>) -> Response {
     let message = format!("検索対象のデータが見つかりません: {}", name.unwrap_or(crate::collection::DEFAULT));
@@ -300,8 +306,10 @@ async fn map_api(State(app): State<Arc<App>>, Query(query): Query<MapQuery>) -> 
         let message = format!("layoutはPMDS、SGD、TFDPのいずれかにしてください: {name}");
         return (StatusCode::BAD_REQUEST, Json(json!({ "error": message }))).into_response();
     };
-    let Some(collection) = app.collection(query.collection.as_deref()) else {
-        return no_collection(query.collection.as_deref());
+    let collection = match app.collection_async(query.collection.as_deref()).await {
+        Ok(Some(collection)) => collection,
+        Ok(None) => return no_collection(query.collection.as_deref()),
+        Err(message) => return load_failed(message),
     };
     let shared = collection.clone();
     let work = move || {
@@ -345,9 +353,12 @@ async fn map_api(State(app): State<Arc<App>>, Query(query): Query<MapQuery>) -> 
 }
 
 /// 読み込んだデータの概要と、検証の結果(警告)。
+///
+/// 登録したときの検証の結果を返すので、コレクションをメモリに読み込まない。
 async fn dataset_api(State(app): State<Arc<App>>, Query(query): Query<CollectionQuery>) -> Response {
-    match app.collection(query.collection.as_deref()) {
-        Some(collection) => Json(&collection.dataset.report).into_response(),
+    let name = query.collection.as_deref().unwrap_or(crate::collection::DEFAULT);
+    match app.collections.summary(name) {
+        Some(summary) => Json(&*summary.report).into_response(),
         None => no_collection(query.collection.as_deref()),
     }
 }
@@ -359,8 +370,10 @@ async fn map_document(
     Path(id): Path<usize>,
     Query(query): Query<CollectionQuery>,
 ) -> Response {
-    let Some(collection) = app.collection(query.collection.as_deref()) else {
-        return no_collection(query.collection.as_deref());
+    let collection = match app.collection_async(query.collection.as_deref()).await {
+        Ok(Some(collection)) => collection,
+        Ok(None) => return no_collection(query.collection.as_deref()),
+        Err(message) => return load_failed(message),
     };
     let dataset = &collection.dataset;
     match id.checked_sub(1).filter(|&i| i < dataset.texts.len()) {
@@ -401,9 +414,23 @@ impl App {
         Self { collections: Collections::new(dataset), tokenizer, seed, write_token: None }
     }
 
-    /// 名前を省略した場合は`default`。
-    pub fn collection(&self, name: Option<&str>) -> Option<Arc<Collection>> {
-        self.collections.get(name.unwrap_or(crate::collection::DEFAULT))
+    /// 名前を省略した場合は`default`。メモリになければ読み込むため、数秒待つことがある。
+    ///
+    /// `Ok(None)`はコレクションがないこと、`Err`は保存したファイルを読み込めないことを表す。
+    pub fn collection(&self, name: Option<&str>) -> Result<Option<Arc<Collection>>, String> {
+        self.collections.get(name.unwrap_or(crate::collection::DEFAULT), &self.tokenizer)
+    }
+
+    /// [`App::collection`]と同じ。読み込みが必要なときは、専用のスレッドで読み込む。
+    pub async fn collection_async(self: &Arc<Self>, name: Option<&str>) -> Result<Option<Arc<Collection>>, String> {
+        let name = name.unwrap_or(crate::collection::DEFAULT).to_owned();
+        if let Some(collection) = self.collections.loaded(&name) {
+            return Ok(Some(collection));
+        }
+        let app = self.clone();
+        tokio::task::spawn_blocking(move || app.collection(Some(&name)))
+            .await
+            .map_err(|error| format!("コレクションの読み込みが異常終了しました: {error}"))?
     }
 
     /// 検索結果からグラフを作り、座標を計算する。
@@ -445,7 +472,7 @@ impl App {
             Some(text) => text,
             None => self.tokenizer.wakachi(&request.normal_text).map_err(BadRequest)?,
         };
-        let collection = self.collection(request.collection.as_deref()).ok_or_else(|| {
+        let collection = self.collection(request.collection.as_deref()).map_err(BadRequest)?.ok_or_else(|| {
             BadRequest(format!(
                 "検索対象のデータが見つかりません: {}",
                 request.collection.as_deref().unwrap_or(crate::collection::DEFAULT)
