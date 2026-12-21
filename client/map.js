@@ -233,6 +233,13 @@
         return Math.min(9, Math.max(2.5, map.radius * view.scale));
     }
 
+    // 検索結果の文書は、ほかの文書に埋もれないように大きくする。件数が多いときは控えめにする
+    function radiusOf(i) {
+        const radius = nodeRadius();
+        if (!results.has(i) || colorOf(i) === fadedColor) return radius;
+        return results.size > 200 ? Math.max(4, radius) : Math.max(6, radius * 1.3);
+    }
+
     // ---- 描画 ----
 
     function requestDraw() {
@@ -261,15 +268,21 @@
                 context.moveTo(ax, ay);
                 context.lineTo(bx, by);
             }
-            context.strokeStyle = emphasis ? "rgba(70, 90, 110, 0.05)" : "rgba(70, 90, 110, 0.1)";
+            const opacity = results.size > 0 ? 0.025 : emphasis ? 0.05 : 0.1;
+            context.strokeStyle = `rgba(70, 90, 110, ${opacity})`;
             context.lineWidth = 1;
             context.stroke();
         }
 
         // 強調しない文書を先に描き、強調する文書を上に重ねる。同じ色はまとめて塗る
         const layers = [new Map(), new Map()];
+        const hits = [];
         for (let i = 0; i < n; i++) {
             const color = colorOf(i);
+            if (results.has(i) && color !== fadedColor) {
+                hits.push(i);
+                continue;
+            }
             const layer = layers[color === fadedColor ? 0 : 1];
             if (!layer.has(color)) layer.set(color, []);
             layer.get(color).push(i);
@@ -292,6 +305,19 @@
             }
         }
 
+        // 検索結果は、順位の高い文書ほど上に重ねる
+        hits.sort((a, b) => results.get(b).rank - results.get(a).rank);
+        for (const i of hits) {
+            const [x, y] = toScreen(i);
+            context.beginPath();
+            context.arc(x, y, radiusOf(i), 0, Math.PI * 2);
+            context.fillStyle = colorOf(i);
+            context.fill();
+            context.strokeStyle = "#1f2d3d";
+            context.lineWidth = 1;
+            context.stroke();
+        }
+
         if (selected >= 0) {
             const [sx, sy] = toScreen(selected);
             context.beginPath();
@@ -303,11 +329,11 @@
             context.strokeStyle = "rgba(31, 45, 61, 0.75)";
             context.lineWidth = 1.5;
             context.stroke();
-            ring(sx, sy, radius + 4, "#1f2d3d", 2.5);
+            ring(sx, sy, radiusOf(selected) + 4, "#1f2d3d", 2.5);
         }
         if (hovered >= 0 && hovered !== selected) {
             const [x, y] = toScreen(hovered);
-            ring(x, y, radius + 3, "#1f2d3d", 1.5);
+            ring(x, y, radiusOf(hovered) + 3, "#1f2d3d", 1.5);
         }
         if (queryPoint) {
             const x = view.x + queryPoint[0] * view.scale;
@@ -347,16 +373,16 @@
 
     function nodeAt(px, py) {
         if (!map) return -1;
-        const limit = Math.max(nodeRadius() + 3, 6);
         let best = -1;
-        let bestDistance = limit * limit;
+        let bestDistance = Infinity;
         // 強調している文書を優先して選ぶ
         for (const preferred of [true, false]) {
             for (let i = 0; i < map.names.length; i++) {
                 if (preferred !== (colorOf(i) !== fadedColor)) continue;
                 const [x, y] = toScreen(i);
                 const d = (x - px) ** 2 + (y - py) ** 2;
-                if (d <= bestDistance) {
+                const limit = Math.max(radiusOf(i) + 3, 6);
+                if (d <= limit * limit && d <= bestDistance) {
                     bestDistance = d;
                     best = i;
                 }

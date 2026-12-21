@@ -44,6 +44,7 @@
             }
             .app-links {
                 display: flex;
+                align-items: center;
                 gap: 8px;
             }
             .app-links .ui.button {
@@ -57,14 +58,13 @@
                 display: flex;
                 align-items: center;
                 gap: 6px;
-                height: 100%;
                 list-style: none;
             }
             .dataset-info summary::-webkit-details-marker {
                 display: none;
             }
             .dataset-warning-badge {
-                margin-left: 6px;
+                margin: -4px 0 -4px 6px;
                 padding: 1px 6px;
                 border-radius: 9px;
                 background: #fdf6e7;
@@ -1565,6 +1565,10 @@
             let loadedQuery = null;
             let queryFileLoading = Promise.resolve();
             let isGenerating = false;
+            const typedQueryName = "入力した文章";
+
+            // URLに文章を残す長さの上限(文字数)。日本語は1文字がURLの9文字になる
+            const maxUrlTextLength = 1000;
             let isGraphHeightChangedByUser = false;
             let architectureMermaidRendered = false;
 
@@ -1696,6 +1700,7 @@
                                 </fieldset>
                             </div>
                         </details>
+                        <button type="button" id="save-results-csv" class="ui button">結果をCSV保存</button>
                         <button type="button" id="save-svg-view" class="ui primary button">グラフをSVG保存</button>
                     </div>
                 `;
@@ -1727,6 +1732,7 @@
                 find("#zoom-out").addEventListener("click", () => panZoom?.zoomBy(0.8));
                 find("#reset-network-view").addEventListener("click", () => panZoom?.fit());
                 find("#save-svg-view").addEventListener("click", saveCurrentSvg);
+                find("#save-results-csv").addEventListener("click", saveResultsCsv);
                 updateViewCoordsText();
             }
 
@@ -1816,20 +1822,59 @@
                     alert("保存できるグラフがありません。");
                     return;
                 }
-                const blob = new Blob([source], { type: "image/svg+xml;charset=utf-8" });
+                downloadGraphFile(source, "image/svg+xml;charset=utf-8", "svg", "network-graph");
+            }
+
+            /* 表示中のグラフの設定を名前に付けて、ファイルを保存する関数 */
+            function downloadGraphFile(content, type, extension, fallbackName)
+            {
                 const stamp = getNowTokyoFileStamp();
-                const url = URL.createObjectURL(blob);
+                const url = URL.createObjectURL(new Blob([content], { type }));
                 const link = document.createElement("a");
                 link.href = url;
                 const safe = (s) => String(s || "").replace(/[\\/:*?"<>|]/g, "_");
-                const name = latestGeneratedGraphInfo
-                    ? `${safe(latestGeneratedGraphInfo.fileName)}_${safe(latestGeneratedGraphInfo.visual)}_${safe(latestGeneratedGraphInfo.graph)}_${safe(latestGeneratedGraphInfo.search)}_${stamp}.svg`
-                    : `network-graph-${stamp}.svg`;
-                link.download = name;
+                const info = latestGeneratedGraphInfo;
+                link.download = info
+                    ? `${[info.fileName, info.visual, info.graph, info.search].map(safe).join("_")}_${stamp}.${extension}`
+                    : `${fallbackName}-${stamp}.${extension}`;
                 document.body.appendChild(link);
                 link.click();
                 document.body.removeChild(link);
                 URL.revokeObjectURL(url);
+            }
+
+            /* CSVの1項目を作る関数。表計算ソフトが数式として実行しないように、記号で始まる文字列には'を付ける */
+            function toCsvField(value)
+            {
+                let text = String(value);
+                if (typeof value === "string" && /^[=+\-@＝＋－＠\t\r\n]/.test(text)) text = `'${text}`;
+                return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+            }
+
+            /* 検索結果の全件を、順位の順にCSVで保存する関数。検索欄での絞り込みには左右されない */
+            function saveResultsCsv()
+            {
+                const results = documents.filter((doc) => !doc.isQuery).sort((a, b) => a.rank - b.rank);
+                if (results.length === 0) {
+                    alert("保存できる検索結果がありません。");
+                    return;
+                }
+                const rows = [
+                    ["順位", "文書名", "類似度", "説明語", "似ている理由になった単語"],
+                    ...results.map((doc) => [
+                        doc.rank,
+                        doc.name,
+                        Number(doc.querySimilarity.toFixed(6)),
+                        doc.keyword,
+                        doc.contributions
+                            .filter(({ share }) => share >= 0.0005)
+                            .map(({ word, share }) => `${word}(${(share * 100).toFixed(1)}%)`)
+                            .join("、")
+                    ])
+                ];
+                // 先頭のBOMは、ExcelにUTF-8と判断させるために付ける
+                const csv = `\uFEFF${rows.map((row) => row.map(toCsvField).join(",")).join("\r\n")}\r\n`;
+                downloadGraphFile(csv, "text/csv;charset=utf-8", "csv", "search-results");
             }
 
             function ensureExperimentProgressPopup()
@@ -1970,6 +2015,7 @@
                                 dir.file("request-response-log.json", JSON.stringify(result.logRecord, null, 2));
 
                                 if (result.success) {
+                                    setLatestGraphInfo(query, option);
                                     const svgSource = buildCurrentGraphSvgSource();
                                     if (svgSource) dir.file("graph.svg", svgSource);
                                 } else {
@@ -3656,7 +3702,7 @@
             {
                 const text = document.querySelector("#query-text").value;
                 if (loadedQuery && text === normalizeNewlines(loadedQuery.text)) return loadedQuery;
-                return { name: "入力した文章", text };
+                return { name: typedQueryName, text };
             }
 
             function updateQuerySourceLabel()
@@ -4056,6 +4102,55 @@ sequenceDiagram
                 return wakachiSentence;
             }
 
+            /* 表示中のグラフの設定を記録する関数。保存するファイルの名前に使う */
+            function setLatestGraphInfo(query, option)
+            {
+                latestGeneratedGraphInfo = {
+                    fileName: query.name,
+                    visual: option.visual,
+                    graph: option.graph,
+                    search: `${option.search}件${option.removeOverlaps ? "_重なり除去" : ""}`
+                };
+            }
+
+            /* 検索条件をURLの#以降に残す関数。#以降はサーバーに送られない。文章もURLに入れたらtrueを返す */
+            function saveConditionsToUrl(query, option)
+            {
+                const params = new URLSearchParams({ visual: option.visual, graph: option.graph, num: option.search });
+                if (option.removeOverlaps) params.set("overlap", "remove");
+                const isTextInUrl = query.text.length <= maxUrlTextLength;
+                if (isTextInUrl) {
+                    if (query.name !== typedQueryName) params.set("name", query.name);
+                    params.set("text", query.text);
+                }
+                const url = `${location.pathname}${location.search}#${params}`;
+                try {
+                    // 長い文章も、同じタブでの再読み込みでは戻せるように履歴の項目に入れておく
+                    history.replaceState({ name: query.name, text: query.text }, "", url);
+                } catch (error) {
+                    console.warn("検索条件をURLに残せませんでした:", error);
+                }
+                return isTextInUrl;
+            }
+
+            /* URLに残した検索条件を入力欄に戻し、文章があればグラフを生成する関数 */
+            function restoreConditionsFromUrl()
+            {
+                const params = new URLSearchParams(location.hash.slice(1));
+                [["visual", "visual"], ["graph", "graph"], ["num-k", "num"]].forEach(([inputName, key]) => {
+                    const radio = [...document.querySelectorAll(`input[name="${inputName}"]`)]
+                        .find((input) => input.value === params.get(key));
+                    if (radio) radio.checked = true;
+                });
+                if (params.has("visual")) {
+                    document.querySelector("#remove-overlaps").checked = params.get("overlap") === "remove";
+                }
+                const text = params.get("text") ?? (params.has("visual") ? history.state?.text : null);
+                if (!text) return;
+                loadQuery(params.get("name") || history.state?.name || typedQueryName, text);
+                document.querySelector(boxFormId).requestSubmit();
+            }
+
             /* フォームデータの処理関数 */
             async function handleFormSubmit(event)
             {
@@ -4116,14 +4211,11 @@ sequenceDiagram
                     const generationSec = (generationMs / 1000).toFixed(2);
                     const visualLabel = visualLabelMap[networkOption.visual] || networkOption.visual;
                     const graphLabel = graphLabelMap[networkOption.graph] || networkOption.graph;
-                    latestGeneratedGraphInfo = {
-                        fileName: query.name,
-                        visual: networkOption.visual,
-                        graph: networkOption.graph,
-                        search: `${networkOption.search}件${networkOption.removeOverlaps ? "_重なり除去" : ""}`
-                    };
+                    setLatestGraphInfo(query, networkOption);
+                    const isTextInUrl = saveConditionsToUrl(query, networkOption);
                     const overlapLabel = networkOption.removeOverlaps ? "・「重なり除去」" : "";
-                    setGenerationStatus(`「${query.name}」・「${visualLabel}」・「${graphLabel}」・「${networkOption.search}件」${overlapLabel}のグラフを「${generationSec}秒」で生成済み`);
+                    setGenerationStatus(`「${query.name}」・「${visualLabel}」・「${graphLabel}」・「${networkOption.search}件」${overlapLabel}のグラフを「${generationSec}秒」で生成済み` +
+                        (isTextInUrl ? "" : `（文章が${maxUrlTextLength.toLocaleString("ja-JP")}文字を超えるため、URLに残したのは設定だけです）`));
                     updateLogGeneration(result.logRecord, {
                         fileName: query.name,
                         visual: visualLabel,
@@ -4160,6 +4252,9 @@ sequenceDiagram
                 renderDebugPanel();
                 fitGraphHeight();
                 window.addEventListener("resize", fitGraphHeight);
+                // 開いているタブに別の検索条件のURLを貼り付けたときも、その条件で表示する
+                window.addEventListener("hashchange", () => location.reload());
+                restoreConditionsFromUrl();
                 // 表示設定と重なりの一覧は、ほかの場所を押すと閉じる
                 document.addEventListener("pointerdown", (event) => {
                     if (!event.target.closest("#view-settings")) document.querySelector("#view-settings").open = false;
