@@ -5,6 +5,8 @@
 //!   同じ行が同じ文書を指す
 //! - フォルダ形式: `documents`フォルダの`.txt`を1ファイル1文書とし、すぐ下のフォルダ名を分類にする
 //! - CSV形式: `documents.csv`の`name`(名前、省略可)、`text`(本文)、`category`(分類、省略可)の列
+//!
+//! APIで登録するデータ(`crate::collection`)は、JSONかCSVで受け取り、CSV形式で保存する。
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -29,6 +31,8 @@ pub enum Format {
     Lines,
     Folder,
     Csv,
+    /// APIにJSONで送信したデータ。保存するとCSV形式になる
+    Json,
 }
 
 impl Format {
@@ -37,6 +41,7 @@ impl Format {
             Self::Lines => "lines",
             Self::Folder => "folder",
             Self::Csv => "csv",
+            Self::Json => "json",
         }
     }
 
@@ -45,6 +50,7 @@ impl Format {
             Self::Lines => "3ファイル形式(uid.txt / doc.txt / wakachi.txt)",
             Self::Folder => "フォルダ形式(documentsフォルダの.txt)",
             Self::Csv => "CSV形式",
+            Self::Json => "JSON(APIで送信)",
         }
     }
 }
@@ -86,7 +92,12 @@ impl Dataset {
     /// 検索できないデータはエラーにする。検索はできるが確認した方がよい点は、`report`の警告に入れる。
     pub fn load(path: &Path, tokenizer: &Tokenizer) -> Result<Self, String> {
         let start = Instant::now();
-        let mut source = read(path)?;
+        Self::build(read(path)?, start, tokenizer)
+    }
+
+    /// 読み込んだデータから索引を作り、検証する。`start`は読み込みを始めた時刻。
+    pub fn build(mut source: Source, start: Instant, tokenizer: &Tokenizer) -> Result<Self, String> {
+        ensure_usable(&source)?;
         let supplied = source.wakachi.take();
         let generated = supplied.is_none();
         let documents = match supplied {
@@ -114,14 +125,20 @@ impl Dataset {
     }
 }
 
-/// 形式を判定して読み込む。検証はしない。
+/// 形式を判定して読み込む。検索できないデータはエラーにする。
 pub fn read(path: &Path) -> Result<Source, String> {
     let (format, path) = locate(path)?;
     let source = match format {
         Format::Lines => read_line_files(&path)?,
         Format::Folder => read_folder(&path)?,
-        Format::Csv => read_csv(&path)?,
+        Format::Csv | Format::Json => read_csv(&path)?,
     };
+    ensure_usable(&source)?;
+    Ok(source)
+}
+
+/// 文書が1件もないデータと、大きすぎる文書をエラーにする。
+fn ensure_usable(source: &Source) -> Result<(), String> {
     if source.texts.is_empty() {
         return Err(format!("{}に文書が1件もありません。", source.path.display()));
     }
@@ -134,7 +151,7 @@ pub fn read(path: &Path) -> Result<Source, String> {
             MAX_DOCUMENT_BYTES / 1024 / 1024
         ));
     }
-    Ok(source)
+    Ok(())
 }
 
 /// `path`がどの形式のデータかを判定し、読み込むファイルまたはフォルダを返す。
@@ -324,13 +341,21 @@ const NAME_COLUMNS: [&str; 4] = ["name", "title", "名前", "タイトル"];
 const TEXT_COLUMNS: [&str; 3] = ["text", "content", "本文"];
 const CATEGORY_COLUMNS: [&str; 4] = ["category", "分類", "カテゴリ", "カテゴリー"];
 
-/// CSV形式(RFC 4180)。1行目は見出しの行で、本文の列が必要。
+/// CSV形式のファイル。
 fn read_csv(path: &Path) -> Result<Source, String> {
     let label = path
         .file_name()
         .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
     let mut shift_jis = Vec::new();
     let text = read_text(path, &label, &mut shift_jis)?;
+    parse_csv(&text, path, shift_jis)
+}
+
+/// CSV形式(RFC 4180)の文字列。1行目は見出しの行で、本文の列が必要。
+///
+/// `path`は、エラーと警告で示す場所(APIで受け取ったCSVでは「送信したCSV」)。
+/// `shift_jis`は、Shift_JISとして読んだファイルの名前。
+pub fn parse_csv(text: &str, path: &Path, shift_jis: Vec<String>) -> Result<Source, String> {
     let mut reader = csv::ReaderBuilder::new().flexible(false).from_reader(text.as_bytes());
     let headers = reader.headers().map_err(|e| csv_error(path, e))?.clone();
     let column = |aliases: &[&str]| {
@@ -385,6 +410,68 @@ fn read_csv(path: &Path) -> Result<Source, String> {
     }
     source.warnings.extend(shift_jis_warning(shift_jis));
     Ok(source)
+}
+
+/// APIにJSONで送信された文書。
+pub struct Document {
+    pub name: Option<String>,
+    pub text: String,
+    pub category: Option<String>,
+}
+
+/// APIにJSONで送信された文書の並び。場所は「3件目」のように順番で示す。
+pub fn from_documents(documents: Vec<Document>) -> Source {
+    let has_categories = documents.iter().any(|d| d.category.is_some());
+    let mut source = Source {
+        format: Format::Json,
+        path: PathBuf::from("送信したJSON"),
+        names: Vec::with_capacity(documents.len()),
+        texts: Vec::with_capacity(documents.len()),
+        categories: None,
+        locations: Vec::with_capacity(documents.len()),
+        wakachi: None,
+        warnings: Vec::new(),
+    };
+    let mut categories = Vec::with_capacity(documents.len());
+    for (i, document) in documents.into_iter().enumerate() {
+        source.names.push(document.name.unwrap_or_default().trim().to_owned());
+        source.texts.push(trim_text(&document.text));
+        categories.push(document.category.unwrap_or_default().trim().to_owned());
+        source.locations.push(format!("{}件目", i + 1));
+    }
+    if has_categories {
+        source.categories = Some(categories);
+    }
+    source
+}
+
+impl Dataset {
+    /// CSV形式(UTF-8、BOM付き)で保存する。分類があれば`category`列も書く。
+    ///
+    /// 書き込み中に止まっても元のファイルが壊れないように、別のファイルに書いてから置き換える。
+    pub fn save_csv(&self, path: &Path) -> Result<(), String> {
+        let failed = |e: &dyn std::fmt::Display| format!("{}に保存できません: {e}", path.display());
+        let mut writer = csv::Writer::from_writer(b"\xEF\xBB\xBF".to_vec());
+        let mut row = |fields: &[&str]| writer.write_record(fields).map_err(|e| failed(&e));
+        match &self.categories {
+            Some(categories) => {
+                row(&["name", "text", "category"])?;
+                for ((name, text), category) in self.names.iter().zip(&self.texts).zip(categories) {
+                    row(&[name, text, category])?;
+                }
+            }
+            None => {
+                row(&["name", "text"])?;
+                for (name, text) in self.names.iter().zip(&self.texts) {
+                    row(&[name, text])?;
+                }
+            }
+        }
+        let bytes = writer.into_inner().map_err(|e| failed(&e))?;
+        let temporary = path.with_extension("csv.tmp");
+        std::fs::write(&temporary, bytes).map_err(|e| failed(&e))?;
+        std::fs::rename(&temporary, path).map_err(|e| failed(&e))
+    }
 }
 
 fn csv_error(path: &Path, error: csv::Error) -> String {

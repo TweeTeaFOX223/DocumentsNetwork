@@ -2,6 +2,9 @@
 # 0_data/*
 # !ここに文章データを配置.txt
 
+# APIで登録したデータの保存先(既定)
+/0_collections/
+
 # 旧構成のbatで作成したApacheサーバーのディレクトリを除外
 server-cgi-bin/Apache24
 

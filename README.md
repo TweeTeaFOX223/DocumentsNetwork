@@ -124,6 +124,7 @@ cd DocumentsNetwork
 - `0_data` 以外の場所にあるデータは、起動時に `--data` で指定します（例：`--data D:\mydata`）。CSV形式は、`--data D:\mydata\news.csv` のようにファイルを直接指定することもできます。
 - 分かち書きは、フォルダ形式とCSV形式では常に内蔵の形態素解析器（[Lindera](https://github.com/lindera/lindera)、IPADIC辞書）で起動時に作ります。7,368件で約1秒かかります。
 - 文書の番号（外部アプリ向けのAPIの `id`）は、データ内の順番（1から）です。3ファイル形式では `doc.txt` の行番号と同じです。
+- 起動したまま検索対象を追加・変更したい場合は、[APIでデータを登録](#データの登録コレクション)できます。登録したデータはGitの管理外の `/0_collections` に保存します。
 
 #### フォルダ形式
 `0_data` に `documents` フォルダを作り、1文書を1つの `.txt` ファイルにして置きます。`documents` のすぐ下のフォルダ名が分類になり、[コーパス全体の地図](#️-コーパス全体の地図おまけ)の色分けに使います。分類が不要なら、`documents` に直接置いてください。
@@ -290,6 +291,8 @@ cargo run --release -- --data ../0_data
 | `--no-open`         | 起動時にブラウザを開かない                                                             |
 | `--allow-host <名前>` | URLのホスト名として許可する名前（例: `my-pc`）。`localhost` とIPアドレスは指定しなくても使える |
 | `--allow-origin <URL>` | [外部アプリ向けのAPI](#外部アプリ向けのapi)を、ブラウザから呼び出せるようにするサイト（例: `https://example.com`） |
+| `--store <フォルダ>` | APIで登録したデータの保存先。省略時は `--data` のフォルダと同じ場所の `0_collections`（[データの登録](#データの登録コレクション)） |
+| `--write-token <トークン>` | ほかのPCからAPIでデータを登録・削除するときに必要なトークン。環境変数 `DOCUMENTS_NETWORK_WRITE_TOKEN` でも指定できる。省略時は、同じPCからだけ登録・削除できる |
 
 `--allow-host` と `--allow-origin` は、複数ある場合は繰り返し指定します。
 
@@ -306,7 +309,7 @@ zipの作り方は次のとおりです。実行ファイル、`0_data`、`0_que
 ```
 docker compose up --build
 ```
-オプションを付ける場合は、`docker-compose.yaml` の `app` に `command: ["--allow-host", "my-pc"]` のように書きます。
+オプションを付ける場合は、`docker-compose.yaml` の `app` に `command: ["--allow-host", "my-pc"]` のように書きます。APIで登録したデータは、ホストの `0_collections` に保存します。コンテナの外から登録するには、`--write-token` が必要です。
 
 以前の3コンテナ構成を使っていた場合は、`--remove-orphans` を付けると古いコンテナを削除できます。
 
@@ -534,6 +537,7 @@ docker compose up --build
 | `app/src/tokenizer.rs` | 前処理と分かち書き                                                     |
 | `app/src/dataset.rs`   | データの読み込み（フォルダ形式、CSV形式、3ファイル形式と文字コードの判定） |
 | `app/src/validation.rs` | データの検証（警告）と、その表示                                     |
+| `app/src/collection.rs` | APIで登録したデータ（コレクション）の管理と保存                      |
 | `app/src/search.rs`    | TF-IDFによる検索、類似貢献度ベクトルの計算                             |
 | `app/src/graph.rs`     | グラフ構成法（`KNN` / `MST` / `HML`、論文外の `MKNN`）                 |
 | `app/src/layout.rs`    | 可視化手法（`SE` / `MDS` / `CE` / `KK`）、論文外の重なりの除去         |
@@ -569,6 +573,7 @@ docker compose up --build
 | `POST /search`          | 文章に似ている文書を、順位・類似度・似ている理由の単語とともに返す       |
 | `POST /graph`           | 検索結果に、ネットワーク図の座標とエッジを加えて返す                     |
 | `GET /health`           | 稼働確認。検索できる状態になると、バージョンと文書数を返す               |
+| `GET`・`PUT`・`DELETE /collections` | 検索対象のデータの登録と管理。[データの登録](#データの登録コレクション)を参照 |
 | `GET /openapi.json`     | 仕様書（OpenAPI 3.1）。項目の説明やクライアントの自動生成に使える        |
 
 アプリを別のアプリから起動する場合は、`--no-open` を付けて起動し、`GET /health` が応答するまで待ってください。
@@ -585,6 +590,7 @@ docker compose up --build
 | `graph`       | string  | `"KNN"` | `/graph` だけ。グラフの種類（`KNN` / `MST` / `HML` / `MKNN`）。`MKNN` は論文外 |
 | `seed`        | number  | なし    | `/graph` だけ。初期配置の乱数の種。同じ値なら同じ配置になる  |
 | `removeOverlaps` | boolean | `false` | `/graph` だけ。配置後にノードの重なりを取り除く（論文外）。半径はクエリ文書を12、ほかを6とする |
+| `collection`  | string  | `"default"` | 検索対象のコレクション（[データの登録](#データの登録コレクション)） |
 
 画面の検索件数は、クエリ文書も1件と数えます。画面の「100件」と同じグラフにするには、`limit` を `99` にしてください。
 
@@ -613,6 +619,49 @@ docker compose up --build
 
 `/graph` の応答は、`query` と `results` の各要素に座標 `x`、`y` が加わります。ほかに `edges`（`source` と `target` は文書の `id` で、`0` はクエリ文書）、座標の範囲 `width` と `height`、使用した `layout`、`graph`、`seed` があります。
 
+#### データの登録（コレクション）
+検索対象のデータを、APIで名前を付けて登録できます。登録したデータを「コレクション」と呼びます。起動時に `--data` から読み込んだデータは `default` という名前のコレクションで、APIでは変更できません。
+
+| メソッドとパス                 | 内容                                                                 |
+| ------------------------------ | -------------------------------------------------------------------- |
+| `GET /collections`             | コレクションの一覧（名前、文書数、単語の種類、変更できるか、警告の数） |
+| `GET /collections/{name}`      | 概要と、[読み込み時の検証](#読み込み時の検証)と同じ検証の結果          |
+| `PUT /collections/{name}`      | 登録する。同じ名前があれば置き換える（新規は201、置き換えは200）       |
+| `DELETE /collections/{name}`   | 削除する（204）                                                      |
+
+- 登録したデータは、保存先のフォルダに `<名前>/documents.csv`（[CSV形式](#csv形式)、BOM付きUTF-8）として保存し、次に起動したときにも読み込みます。保存先は、既定では `--data` のフォルダと同じ場所の `0_collections`（このリポジトリでは `/0_collections`）で、`.gitignore` でGitの管理から外しています。`--store` で変更できます。
+- 保存した `documents.csv` は、`--data 0_collections/<名前>` で起動したり、`check` コマンドで検証したりできます。
+- `search` と `graph` に `"collection": "<名前>"` を付けると、そのコレクションを検索します。省略すると `default` を検索します。文書の `id` は、コレクション内の順番（1から）です。
+- 研究用の画面と地図では、画面右上の「データ」で検索対象を切り替えられます。切り替えると、URLに `?collection=<名前>` が付きます。
+- 名前は、英小文字・数字・`-`・`_` の64文字以内で、英小文字か数字で始めます（フォルダ名に使うため）。
+- 登録は、検証と索引の作成が終わってから応答します。7,368件（25MB）のCSVで約0.8秒でした。処理中の検索は古いデータで続き、応答の後の検索から新しいデータを使います。地図は、次に開いたときに計算し直します。
+- リクエストの上限は、登録だけ64MBです（ほかのAPIは8MB）。
+
+送る形式は、JSONかCSVです。
+
+```bash
+# JSON（name と category は省略可。省略した name は「3件目」のように順番になる）
+curl -X PUT http://localhost:3000/api/v1/collections/news \
+  -H "Content-Type: application/json" --data-binary @news.json
+
+# CSV（1行目は見出し。CSV形式のファイルと同じ規則）
+curl -X PUT http://localhost:3000/api/v1/collections/news \
+  -H "Content-Type: text/csv" --data-binary @news.csv
+```
+
+```json
+{
+  "documents": [
+    { "name": "野球の試合.txt", "text": "昨日の試合は延長戦になった。", "category": "スポーツ" },
+    { "name": "カレーの作り方.txt", "text": "玉ねぎを炒め、スパイスを加える。", "category": "料理" }
+  ]
+}
+```
+
+登録の応答には、検証の結果（`report`）が入ります。文書が0件の場合や、CSVの値の数が見出しと合わない場合などは、`422`（`invalid_data`）で登録しません。警告があっても登録します。
+
+**登録と削除を許可する相手**：サーバーと同じPCからのリクエストだけを受け付けます。ほかのPCから登録・削除する場合は、起動時に `--write-token <トークン>`（または環境変数 `DOCUMENTS_NETWORK_WRITE_TOKEN`）を指定し、リクエストに `Authorization: Bearer <トークン>` を付けてください。Dockerで起動した場合は、同じPCからでもコンテナの外からの接続になるため、トークンが必要です。ブラウザで動く別のサイトからは、`--allow-origin` で許可していても登録・削除はできません（CORSでPUTとDELETEを許可していないため）。
+
 #### エラー
 [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html) の形式（`application/problem+json`）で返します。処理を分けるときは `code` を使ってください。
 ```json
@@ -629,11 +678,15 @@ docker compose up --build
 | ---------- | ------------------------ | ------------------------------------------------------------ |
 | 400        | `invalid_json`           | JSONとして読み取れない。UTF-8以外の文字コードで送った場合も含む |
 | 403        | `host_not_allowed`       | 許可していないホスト名でアクセスした                         |
+| 403        | `write_not_allowed`      | 登録・削除を許可していない（ほかのPCからで、トークンがないか誤っている） |
 | 404        | `not_found`              | URLが誤っている                                              |
+| 404        | `collection_not_found`   | 指定したコレクションがない                                   |
 | 405        | `method_not_allowed`     | GETとPOSTを取り違えている                                    |
-| 413        | `payload_too_large`      | リクエストが8MBを超えている                                  |
-| 415        | `unsupported_media_type` | `Content-Type` が `application/json` ではない                |
-| 422        | `invalid_parameter`      | 項目の不足、項目名の誤り、値の型や範囲の誤り                 |
+| 409        | `read_only_collection`   | `default` を登録・削除しようとした                           |
+| 413        | `payload_too_large`      | リクエストが8MB（登録は64MB）を超えている                    |
+| 415        | `unsupported_media_type` | `Content-Type` が `application/json` ではない（登録は `application/json` か `text/csv`） |
+| 422        | `invalid_parameter`      | 項目の不足、項目名の誤り、値の型や範囲の誤り、コレクションの名前の誤り |
+| 422        | `invalid_data`           | 登録するデータに、検索できない誤りがある（文書が0件、CSVの値の数が合わないなど） |
 | 422        | `no_similar_documents`   | `/graph` で、似ている文書が見つからなかった                  |
 | 500        | `internal`               | サーバー内部の誤り                                           |
 
@@ -678,10 +731,10 @@ curl http://localhost:3000/api/v1/search -H "Content-Type: application/json" --d
 Windowsのcurlでは、コマンドに直接書いた日本語がUTF-8で送られず、400のエラーになることがあります。
 
 #### 利用時の注意
-- 認証はありません。標準では同じPCからだけ接続できます。`--host 0.0.0.0` やDockerで起動すると、ネットワーク内のほかのPCからも文書を検索できます。
+- 検索には認証がありません。標準では同じPCからだけ接続できます。`--host 0.0.0.0` やDockerで起動すると、ネットワーク内のほかのPCからも文書を検索できます。登録したコレクションも検索できるため、公開したくないデータは登録しないでください。
 - ブラウザで動く別のサイトからは、`--allow-origin` で許可した場合だけ呼び出せます。
 - 画面用の `/api/graph` と `/api/wakachi` は、画面に合わせて変更することがあります。外部アプリからは `/api/v1` を使ってください。
-- 地図の画面用に、`GET /api/map?layout=TFDP`（`layout` は `TFDP`・`SGD`・`PMDS`、省略時は `TFDP`）と `GET /api/map/documents/{id}`（`id` は1始まり）、研究用の画面の「データ」に表示する `GET /api/dataset`（読み込んだデータの概要と、検証の警告）もあります。こちらも画面に合わせて変更することがあります。
+- 地図の画面用に、`GET /api/map?layout=TFDP`（`layout` は `TFDP`・`SGD`・`PMDS`、省略時は `TFDP`）と `GET /api/map/documents/{id}`（`id` は1始まり）、研究用の画面の「データ」に表示する `GET /api/dataset`（読み込んだデータの概要と、検証の警告）もあります。どれも `?collection=<名前>` でコレクションを指定できます。こちらも画面に合わせて変更することがあります。
 
 ### 画面用のグラフ生成API仕様
 client からサーバーへ送るリクエストと、返却されるレスポンスの仕様です。分かち書きだけを行うAPI（`POST /api/wakachi`、`{"text": "文章"}` を送ると `{"wakachiSentence": "単語 単語"}` を返す）もあります。

@@ -15,10 +15,11 @@ use serde_json::json;
 use utoipa::ToSchema;
 
 use crate::api::{self, Problem, ProblemCode};
+use crate::collection::{Collection, Collections};
 use crate::dataset::{parse_name, Dataset};
 use crate::graph::{self, Graph, GraphType};
 use crate::layout::{self, LayoutType, Point};
-use crate::overview::{self, Labels, MapCache, MapLayout};
+use crate::overview::{self, Labels, MapLayout};
 use crate::search::{cosine, Hit, SearchResult};
 use crate::tokenizer::Tokenizer;
 
@@ -38,12 +39,13 @@ const MAX_NODES: usize = 1000;
 struct Assets;
 
 pub struct App {
-    pub dataset: Dataset,
+    /// 検索対象のデータ。`--data`から読み込んだ`default`と、APIで登録したもの
+    pub collections: Collections,
     pub tokenizer: Tokenizer,
     /// 初期配置に使う乱数の種。`None`なら、CEとKKはリクエストのたびに変える
     pub seed: Option<u32>,
-    /// コーパス全体の地図(おまけの機能)の計算結果
-    pub map: MapCache,
+    /// このPC以外からデータを登録・削除するときに必要なトークン。`None`なら、このPCからだけ許可する
+    pub write_token: Option<String>,
 }
 
 /// 接続の制限。
@@ -84,6 +86,9 @@ pub struct GraphRequest {
     /// 配置後にノードの重なりを取り除くかどうか(論文にない追加の処理)
     #[serde(default)]
     pub remove_overlaps: bool,
+    /// 検索対象のコレクション。省略時は`default`
+    #[serde(default)]
+    pub collection: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -241,6 +246,19 @@ async fn graph_api(State(app): State<Arc<App>>, Json(request): Json<GraphRequest
 #[derive(Deserialize)]
 struct MapQuery {
     layout: Option<String>,
+    collection: Option<String>,
+}
+
+/// 画面用のAPIで、検索対象のコレクションを指定する。
+#[derive(Deserialize)]
+struct CollectionQuery {
+    collection: Option<String>,
+}
+
+/// コレクションが見つからないときの応答。
+fn no_collection(name: Option<&str>) -> Response {
+    let message = format!("検索対象のデータが見つかりません: {}", name.unwrap_or(crate::collection::DEFAULT));
+    (StatusCode::NOT_FOUND, Json(json!({ "error": message }))).into_response()
 }
 
 /// コーパス全体の地図の応答。座標は小数点以下2桁に丸める。
@@ -258,6 +276,8 @@ struct MapResponse<'a> {
     names: &'a [String],
     groups: &'a [usize],
     group_names: &'a [String],
+    /// 分類の出どころ。`data`はデータの分類(CSVの列やフォルダ名)、`names`はファイル名から推定
+    group_source: &'static str,
     seconds: f64,
     metrics: &'a overview::Metrics,
     graph: MapGraph,
@@ -280,7 +300,10 @@ async fn map_api(State(app): State<Arc<App>>, Query(query): Query<MapQuery>) -> 
         let message = format!("layoutはPMDS、SGD、TFDPのいずれかにしてください: {name}");
         return (StatusCode::BAD_REQUEST, Json(json!({ "error": message }))).into_response();
     };
-    let shared = app.clone();
+    let Some(collection) = app.collection(query.collection.as_deref()) else {
+        return no_collection(query.collection.as_deref());
+    };
+    let shared = collection.clone();
     let work = move || {
         let dataset = &shared.dataset;
         let labels = Labels { names: &dataset.names, categories: dataset.categories.as_deref() };
@@ -304,9 +327,10 @@ async fn map_api(State(app): State<Arc<App>>, Query(query): Query<MapQuery>) -> 
         x: result.points.iter().map(|p| round(p[0])).collect(),
         y: result.points.iter().map(|p| round(p[1])).collect(),
         edges: corpus.edges.iter().flat_map(|&(i, j)| [i, j]).collect(),
-        names: &app.dataset.names,
+        names: &collection.dataset.names,
         groups: &corpus.groups,
         group_names: &corpus.group_names,
+        group_source: if collection.dataset.categories.is_some() { "data" } else { "names" },
         seconds: result.seconds,
         metrics: &result.metrics,
         graph: MapGraph {
@@ -321,14 +345,24 @@ async fn map_api(State(app): State<Arc<App>>, Query(query): Query<MapQuery>) -> 
 }
 
 /// 読み込んだデータの概要と、検証の結果(警告)。
-async fn dataset_api(State(app): State<Arc<App>>) -> Json<crate::validation::Report> {
-    Json(app.dataset.report.clone())
+async fn dataset_api(State(app): State<Arc<App>>, Query(query): Query<CollectionQuery>) -> Response {
+    match app.collection(query.collection.as_deref()) {
+        Some(collection) => Json(&collection.dataset.report).into_response(),
+        None => no_collection(query.collection.as_deref()),
+    }
 }
 
 /// 地図で選んだ文書の本文。`id`はデータ内の順番(1始まり。3ファイル形式では`doc.txt`の行番号)で、
 /// `/api/v1`と同じ。
-async fn map_document(State(app): State<Arc<App>>, Path(id): Path<usize>) -> Response {
-    let dataset = &app.dataset;
+async fn map_document(
+    State(app): State<Arc<App>>,
+    Path(id): Path<usize>,
+    Query(query): Query<CollectionQuery>,
+) -> Response {
+    let Some(collection) = app.collection(query.collection.as_deref()) else {
+        return no_collection(query.collection.as_deref());
+    };
+    let dataset = &collection.dataset;
     match id.checked_sub(1).filter(|&i| i < dataset.texts.len()) {
         Some(i) => Json(json!({
             "id": id,
@@ -361,6 +395,17 @@ where
 }
 
 impl App {
+    /// `dataset`を`default`のコレクションにする。APIで登録したデータの保存先は、
+    /// `collections.open_store`で後から決める。
+    pub fn new(dataset: Dataset, tokenizer: Tokenizer, seed: Option<u32>) -> Self {
+        Self { collections: Collections::new(dataset), tokenizer, seed, write_token: None }
+    }
+
+    /// 名前を省略した場合は`default`。
+    pub fn collection(&self, name: Option<&str>) -> Option<Arc<Collection>> {
+        self.collections.get(name.unwrap_or(crate::collection::DEFAULT))
+    }
+
     /// 検索結果からグラフを作り、座標を計算する。
     pub fn place(
         &self,
@@ -400,7 +445,14 @@ impl App {
             Some(text) => text,
             None => self.tokenizer.wakachi(&request.normal_text).map_err(BadRequest)?,
         };
-        let result = self.dataset.index.search(&wakachi, limit);
+        let collection = self.collection(request.collection.as_deref()).ok_or_else(|| {
+            BadRequest(format!(
+                "検索対象のデータが見つかりません: {}",
+                request.collection.as_deref().unwrap_or(crate::collection::DEFAULT)
+            ))
+        })?;
+        let dataset = &collection.dataset;
+        let result = dataset.index.search(&wakachi, limit);
         if result.hits.len() < 2 {
             return Err(BadRequest(
                 "クエリ文書と共通する単語を持つ文書が見つかりませんでした。".to_owned(),
@@ -419,7 +471,7 @@ impl App {
             .map(|(i, (hit, point))| {
                 let (id, file_name, title) = match hit.document {
                     None => (1, &query_name, &request.normal_text),
-                    Some(d) => (d + 2, &self.dataset.names[d], &self.dataset.texts[d]),
+                    Some(d) => (d + 2, &dataset.names[d], &dataset.texts[d]),
                 };
                 Node {
                     category: hit.group,

@@ -357,7 +357,7 @@
         <header class="app-header">
             <h1 class="app-title">コーパス全体の地図（おまけ）</h1>
             <div class="app-links">
-                <a class="ui basic button" href="./">検索結果の可視化に戻る</a>
+                <a id="back-to-search" class="ui basic button" href="./">検索結果の可視化に戻る</a>
             </div>
         </header>
         <p class="map-notice">
@@ -369,7 +369,7 @@
                 <section class="panel" aria-labelledby="layout-title">
                     <h2 id="layout-title">配置方法</h2>
                     <div class="option-list" role="radiogroup" aria-labelledby="layout-title">
-                        <label><input type="radio" name="layout" value="TFDP" checked><span>t-FDP<span class="badge">推奨</span></span><span class="option-note">つながった文書のまとまりを保つ力学モデル。このデータでは、ストレスと近傍の保存率の両方が最も良い値でした。</span></label>
+                        <label><input type="radio" name="layout" value="TFDP" checked><span>t-FDP<span class="badge">推奨</span></span><span class="option-note">つながった文書のまとまりを保つ力学モデル。付属のデータでは、ストレスと近傍の保存率の両方が最も良い値でした。</span></label>
                         <label><input type="radio" name="layout" value="SGD"><span>スパースストレス法</span><span class="option-note">グラフ上の距離を保つストレス法を、基準の文書（ピボット）との組に絞って高速にしたもの。</span></label>
                         <label><input type="radio" name="layout" value="PMDS"><span>PivotMDS</span><span class="option-note">ピボットとの距離だけを使う多次元尺度法。最も速く、ほかの2手法の初期配置にも使います。</span></label>
                     </div>

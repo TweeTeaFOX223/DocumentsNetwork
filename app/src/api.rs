@@ -1,10 +1,14 @@
 //! 外部アプリ向けのAPI(`/api/v1`)。仕様書は`/api/v1/openapi.json`で返す。
 
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
+use std::time::Instant;
 
-use axum::extract::rejection::JsonRejection;
-use axum::extract::{FromRequest, Request, State};
-use axum::http::{header, HeaderValue, Method, StatusCode};
+use axum::body::Bytes;
+use axum::extract::rejection::{BytesRejection, JsonRejection};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRequest, FromRequestParts, Path, Request, State};
+use axum::http::request::Parts;
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::map_response;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -14,13 +18,18 @@ use serde::{Deserialize, Serialize};
 use tower_http::cors::CorsLayer;
 use utoipa::{OpenApi, ToSchema};
 
+use crate::collection::{self, Collection, Refused, Saved};
+use crate::dataset::{self, Dataset};
 use crate::graph::GraphType;
 use crate::layout::{LayoutType, HEIGHT, WIDTH};
 use crate::search::{cosine, Hit, SearchResult};
 use crate::server::{App, Contribution};
+use crate::validation::Report;
 
 /// 返す文書数の上限
 const MAX_LIMIT: usize = 1000;
+/// データを登録するリクエストの上限
+pub const MAX_UPLOAD_BYTES: usize = 64 * 1024 * 1024;
 /// グラフの`edges`で、クエリ文書を表すid
 const QUERY_ID: usize = 0;
 
@@ -29,10 +38,22 @@ const QUERY_ID: usize = 0;
     info(
         title = "DocumentsNetwork API",
         description = "類似貢献度に基づいて、文章に似ている文書を検索し、ネットワーク図の座標を計算するAPI。\n\n\
-                       エラーはRFC 9457の形式(application/problem+json)で返す。",
+                       エラーはRFC 9457の形式(application/problem+json)で返す。\n\n\
+                       検索対象のデータ(コレクション)は、起動時に読み込んだ`default`のほかに、\
+                       `PUT /api/v1/collections/{name}`で登録できる。登録と削除は、サーバーと同じPCからか、\
+                       起動時に`--write-token`で指定したトークンを`Authorization: Bearer`で送った場合だけ受け付ける。",
         license(name = "MIT", identifier = "MIT")
     ),
-    paths(health, search, graph, openapi)
+    paths(
+        health,
+        search,
+        graph,
+        list_collections,
+        get_collection,
+        put_collection,
+        delete_collection,
+        openapi
+    )
 )]
 struct Specification;
 
@@ -51,6 +72,9 @@ struct SearchRequest {
     #[serde(default)]
     #[schema(default = false)]
     include_text: bool,
+    /// 検索対象のコレクション。省略時は起動時に読み込んだ`default`
+    #[schema(example = "default")]
+    collection: Option<String>,
 }
 
 /// グラフの条件。`text`以外を省略すると、推奨の設定になる。
@@ -79,6 +103,56 @@ struct GraphRequest {
     #[serde(default)]
     #[schema(default = false)]
     remove_overlaps: bool,
+    /// 検索対象のコレクション。省略時は起動時に読み込んだ`default`
+    #[schema(example = "default")]
+    collection: Option<String>,
+}
+
+/// 登録するデータ(JSONの場合)。
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+struct CollectionRequest {
+    /// 文書の並び。この順番が文書の番号(1から)になる
+    documents: Vec<DocumentInput>,
+}
+
+/// 登録する1文書。
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+struct DocumentInput {
+    /// 文書名。省略すると「3件目」のように順番を名前にする
+    #[schema(example = "野球の試合.txt")]
+    name: Option<String>,
+    /// 本文。改行を含んでよい
+    #[schema(example = "昨日の試合は延長戦になった。")]
+    text: String,
+    /// 分類。コーパス全体の地図の色分けに使う
+    #[schema(example = "スポーツ")]
+    category: Option<String>,
+}
+
+/// コレクションの概要。
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+struct CollectionSummary {
+    name: String,
+    /// 文書数
+    documents: usize,
+    /// 単語の種類
+    vocabulary: usize,
+    /// 起動時に読み込んだデータ(`default`)で、APIでは変更できない
+    read_only: bool,
+    /// 検証の警告の種類の数
+    warnings: usize,
+}
+
+/// コレクションの概要と、検証の結果。
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+struct CollectionDetail {
+    name: String,
+    read_only: bool,
+    report: Report,
 }
 
 fn default_limit() -> usize {
@@ -173,7 +247,7 @@ struct Health {
     status: &'static str,
     /// アプリのバージョン
     version: &'static str,
-    /// 検索対象の文書数
+    /// 検索対象(`default`)の文書数
     documents: usize,
 }
 
@@ -201,6 +275,14 @@ pub enum ProblemCode {
     InvalidParameter,
     /// 似ている文書がないため、グラフを作れない
     NoSimilarDocuments,
+    /// 登録するデータに、検索できない誤りがある(文書が0件、CSVの列の数が合わないなど)
+    InvalidData,
+    /// 指定したコレクションがない
+    CollectionNotFound,
+    /// `default`は起動時に読み込んだデータのため、変更できない
+    ReadOnlyCollection,
+    /// データの登録と削除を許可していない(このPC以外からで、トークンがない、または誤っている)
+    WriteNotAllowed,
     /// Content-Typeが`application/json`ではない
     UnsupportedMediaType,
     /// リクエストが大きすぎる
@@ -291,6 +373,14 @@ pub fn router(origins: Vec<HeaderValue>) -> Router<Arc<App>> {
         .route("/health", get(health))
         .route("/search", post(search))
         .route("/graph", post(graph))
+        .route("/collections", get(list_collections))
+        .route(
+            "/collections/{name}",
+            get(get_collection)
+                .put(put_collection)
+                .delete(delete_collection)
+                .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES)),
+        )
         .route("/openapi.json", get(openapi))
         .method_not_allowed_fallback(|| async {
             Problem::new(
@@ -328,7 +418,7 @@ async fn health(State(app): State<Arc<App>>) -> Json<Health> {
     Json(Health {
         status: "ok",
         version: env!("CARGO_PKG_VERSION"),
-        documents: app.dataset.texts.len(),
+        documents: app.collection(None).map_or(0, |c| c.dataset.texts.len()),
     })
 }
 
@@ -347,14 +437,15 @@ async fn search(
     State(app): State<Arc<App>>,
     Body(request): Body<SearchRequest>,
 ) -> Result<Json<SearchResponse>, Problem> {
+    let collection = collection_or_problem(&app, request.collection.as_deref())?;
     run(move || {
-        let result = find(&app, &request.text, request.limit)?;
+        let result = find(&app, &collection, &request.text, request.limit)?;
         let mut hits = result.hits.iter();
         Ok(SearchResponse {
             query: query(hits.next()),
             results: hits
                 .enumerate()
-                .map(|(i, hit)| document(&app, i + 1, hit, request.include_text))
+                .map(|(i, hit)| document(&collection.dataset, i + 1, hit, request.include_text))
                 .collect(),
         })
     })
@@ -376,8 +467,9 @@ async fn graph(
     State(app): State<Arc<App>>,
     Body(request): Body<GraphRequest>,
 ) -> Result<Json<GraphResponse>, Problem> {
+    let collection = collection_or_problem(&app, request.collection.as_deref())?;
     run(move || {
-        let result = find(&app, &request.text, request.limit)?;
+        let result = find(&app, &collection, &request.text, request.limit)?;
         if result.hits.len() < 2 {
             return Err(Problem::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -409,7 +501,7 @@ async fn graph(
             results: nodes
                 .enumerate()
                 .map(|(i, (hit, &[x, y]))| DocumentNode {
-                    document: document(&app, i + 1, hit, request.include_text),
+                    document: document(&collection.dataset, i + 1, hit, request.include_text),
                     x,
                     y,
                 })
@@ -423,6 +515,276 @@ async fn graph(
         })
     })
     .await
+}
+
+fn collection_or_problem(app: &App, name: Option<&str>) -> Result<Arc<Collection>, Problem> {
+    app.collection(name).ok_or_else(|| {
+        Problem::new(
+            StatusCode::NOT_FOUND,
+            ProblemCode::CollectionNotFound,
+            format!(
+                "コレクションが見つかりません: {}。一覧は/api/v1/collectionsで確認できます。",
+                name.unwrap_or(collection::DEFAULT)
+            ),
+        )
+    })
+}
+
+fn summary(collection: &Collection) -> CollectionSummary {
+    let report = &collection.dataset.report;
+    CollectionSummary {
+        name: collection.name.clone(),
+        documents: collection.dataset.texts.len(),
+        vocabulary: collection.dataset.index.vocabulary(),
+        read_only: collection.read_only,
+        warnings: report.warnings.len(),
+    }
+}
+
+/// コレクションの一覧
+///
+/// 名前の順に並ぶ。起動時に読み込んだ`default`も含む。
+#[utoipa::path(
+    get,
+    path = "/api/v1/collections",
+    responses((status = 200, body = [CollectionSummary]))
+)]
+async fn list_collections(State(app): State<Arc<App>>) -> Json<Vec<CollectionSummary>> {
+    Json(app.collections.list().iter().map(|c| summary(c)).collect())
+}
+
+/// コレクションの概要と検証の結果
+#[utoipa::path(
+    get,
+    path = "/api/v1/collections/{name}",
+    params(("name" = String, Path, description = "コレクションの名前")),
+    responses(
+        (status = 200, body = CollectionDetail),
+        (status = "4XX", body = Problem, content_type = "application/problem+json"),
+    )
+)]
+async fn get_collection(
+    State(app): State<Arc<App>>,
+    Path(name): Path<String>,
+) -> Result<Json<CollectionDetail>, Problem> {
+    let collection = collection_or_problem(&app, Some(&name))?;
+    Ok(Json(CollectionDetail {
+        name: collection.name.clone(),
+        read_only: collection.read_only,
+        report: collection.dataset.report.clone(),
+    }))
+}
+
+/// コレクションの登録と置き換え
+///
+/// 送信したデータを検証して索引を作り、保存先のフォルダに`<name>/documents.csv`として保存する。
+/// 同じ名前があれば置き換える。処理中の検索は古いデータで続き、応答を返した後の検索から新しいデータを使う。
+/// 文書数によっては数秒かかる(7,368件で約1秒)。
+///
+/// 本文はJSON(`application/json`)か、CSV(`text/csv`。1行目に`name,text,category`のような見出し)で送る。
+/// 上限は64MB。検索はできるが確認した方がよい点は、`report.warnings`に入る。
+#[utoipa::path(
+    put,
+    path = "/api/v1/collections/{name}",
+    params((
+        "name" = String,
+        Path,
+        description = "コレクションの名前。英小文字・数字・「-」・「_」の64文字以内で、英小文字か数字で始める。`default`は使えない"
+    )),
+    request_body(content(
+        (CollectionRequest = "application/json"),
+        (String = "text/csv", example = "name,text,category\n野球の試合,昨日の試合は延長戦になった。,スポーツ\n")
+    )),
+    responses(
+        (status = 201, description = "新しく登録した", body = CollectionDetail),
+        (status = 200, description = "同じ名前のコレクションを置き換えた", body = CollectionDetail),
+        (status = "4XX", body = Problem, content_type = "application/problem+json"),
+        (status = "5XX", body = Problem, content_type = "application/problem+json"),
+    )
+)]
+async fn put_collection(
+    State(app): State<Arc<App>>,
+    Path(name): Path<String>,
+    _writer: Writer,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<(StatusCode, Json<CollectionDetail>), Problem> {
+    // 重い処理の前に、名前と保存先を確かめる
+    if name == collection::DEFAULT {
+        return Err(refused(Refused::ReadOnly));
+    }
+    collection::check_name(&name).map_err(|m| refused(Refused::InvalidName(m)))?;
+    if app.collections.store().is_none() {
+        return Err(refused(Refused::NoStore));
+    }
+    let content_type = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let is_json = content_type.starts_with("application/json");
+    if !is_json && !content_type.starts_with("text/csv") {
+        return Err(Problem::new(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            ProblemCode::UnsupportedMediaType,
+            "Content-Typeにapplication/jsonかtext/csvを指定してください。",
+        ));
+    }
+    let body = body.map_err(|rejection| {
+        if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            Problem::new(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                ProblemCode::PayloadTooLarge,
+                format!("リクエストが大きすぎます。登録の上限は{}MBです。", MAX_UPLOAD_BYTES / 1024 / 1024),
+            )
+        } else {
+            Problem::new(rejection.status(), ProblemCode::InvalidJson, rejection.body_text())
+        }
+    })?;
+    let Json((status, detail)) = run(move || {
+        let start = Instant::now();
+        let invalid_data = |message: String| {
+            Problem::new(StatusCode::UNPROCESSABLE_ENTITY, ProblemCode::InvalidData, message)
+        };
+        let source = if is_json {
+            let request: CollectionRequest = serde_json::from_slice(&body).map_err(|e| {
+                Problem::new(
+                    StatusCode::BAD_REQUEST,
+                    ProblemCode::InvalidJson,
+                    format!("JSONとして読み取れないか、項目名が正しくありません: {e}"),
+                )
+            })?;
+            let documents = request
+                .documents
+                .into_iter()
+                .map(|d| dataset::Document { name: d.name, text: d.text, category: d.category })
+                .collect();
+            dataset::from_documents(documents)
+        } else {
+            let label = "送信したCSV";
+            let (text, is_shift_jis) = dataset::decode(&body).map_err(|line| {
+                invalid_data(format!(
+                    "{label}の{line}行目に、文字コードがUTF-8ではない文字があります。\
+                     Shift_JISとしても読めないため、UTF-8にしてください。"
+                ))
+            })?;
+            let shift_jis = if is_shift_jis { vec![label.to_owned()] } else { Vec::new() };
+            dataset::parse_csv(&text, std::path::Path::new(label), shift_jis).map_err(invalid_data)?
+        };
+        let dataset = Dataset::build(source, start, &app.tokenizer).map_err(invalid_data)?;
+        let report = dataset.report.clone();
+        let status = match app.collections.save(&name, dataset).map_err(refused)? {
+            Saved::Created => StatusCode::CREATED,
+            Saved::Replaced => StatusCode::OK,
+        };
+        Ok((status, CollectionDetail { name, read_only: false, report }))
+    })
+    .await?;
+    Ok((status, Json(detail)))
+}
+
+/// コレクションの削除
+///
+/// 保存先のフォルダからも削除する。`default`は削除できない。
+#[utoipa::path(
+    delete,
+    path = "/api/v1/collections/{name}",
+    params(("name" = String, Path, description = "コレクションの名前")),
+    responses(
+        (status = 204, description = "削除した"),
+        (status = "4XX", body = Problem, content_type = "application/problem+json"),
+        (status = "5XX", body = Problem, content_type = "application/problem+json"),
+    )
+)]
+async fn delete_collection(
+    State(app): State<Arc<App>>,
+    Path(name): Path<String>,
+    _writer: Writer,
+) -> Result<StatusCode, Problem> {
+    tokio::task::spawn_blocking(move || app.collections.delete(&name))
+        .await
+        .map_err(|error| {
+            eprintln!("削除が異常終了しました: {error}");
+            Problem::new(StatusCode::INTERNAL_SERVER_ERROR, ProblemCode::Internal, "削除が異常終了しました。")
+        })?
+        .map_err(refused)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn refused(reason: Refused) -> Problem {
+    match reason {
+        Refused::InvalidName(message) => Problem::invalid(message),
+        Refused::ReadOnly => Problem::new(
+            StatusCode::CONFLICT,
+            ProblemCode::ReadOnlyCollection,
+            "defaultは起動時に--dataで読み込んだデータのため、APIでは変更できません。別の名前で登録してください。",
+        ),
+        Refused::NoStore => Problem::new(
+            StatusCode::FORBIDDEN,
+            ProblemCode::WriteNotAllowed,
+            "保存先のフォルダがないため、登録できません。",
+        ),
+        Refused::NotFound => Problem::new(
+            StatusCode::NOT_FOUND,
+            ProblemCode::CollectionNotFound,
+            "コレクションが見つかりません。一覧は/api/v1/collectionsで確認できます。",
+        ),
+        Refused::Failed(message) => {
+            eprintln!("{message}");
+            Problem::new(StatusCode::INTERNAL_SERVER_ERROR, ProblemCode::Internal, message)
+        }
+    }
+}
+
+/// データの登録と削除を許可されたリクエスト。
+///
+/// サーバーと同じPCからのリクエストは許可する。ほかのPCからは、起動時に`--write-token`で
+/// 指定したトークンを`Authorization: Bearer <トークン>`で送った場合だけ許可する。
+/// ブラウザで動く別のサイトからは、`--allow-origin`で許可していても登録と削除はできない
+/// (CORSでPUTとDELETEを許可していないため)。
+pub struct Writer;
+
+impl FromRequestParts<Arc<App>> for Writer {
+    type Rejection = Problem;
+
+    async fn from_request_parts(parts: &mut Parts, app: &Arc<App>) -> Result<Self, Problem> {
+        let given = parts
+            .headers
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "));
+        let local = parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .is_some_and(|ConnectInfo(address)| is_loopback(address.ip()));
+        let deny = |detail: &str| {
+            Err(Problem::new(StatusCode::FORBIDDEN, ProblemCode::WriteNotAllowed, detail))
+        };
+        match (&app.write_token, given) {
+            (Some(expected), Some(given)) if same(expected.as_bytes(), given.as_bytes()) => Ok(Self),
+            (_, Some(_)) => deny("トークンが正しくありません。"),
+            _ if local => Ok(Self),
+            (Some(_), None) => {
+                deny("このPC以外から登録・削除するには、Authorization: Bearer <トークン>を付けてください。")
+            }
+            (None, None) => deny(
+                "このPC以外からは登録・削除できません。許可する場合は、--write-tokenでトークンを指定して起動してください。",
+            ),
+        }
+    }
+}
+
+/// IPv4のアドレスをIPv6の形式で表した場合(`::ffff:127.0.0.1`)も含めて、自分自身かどうかを調べる。
+fn is_loopback(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(v4) => v4.is_loopback(),
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(v6.is_loopback(), |v4| v4.is_loopback()),
+    }
+}
+
+/// 一致するまでの時間からトークンを推測されないように、すべてのバイトを比べる。
+fn same(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
 /// このAPIの仕様書
@@ -455,7 +817,7 @@ where
 }
 
 /// クエリ文書を先頭に含む検索結果を返す。
-fn find(app: &App, text: &str, limit: usize) -> Result<SearchResult, Problem> {
+fn find(app: &App, collection: &Collection, text: &str, limit: usize) -> Result<SearchResult, Problem> {
     if text.trim().is_empty() {
         return Err(Problem::invalid("textに文章を指定してください。"));
     }
@@ -463,7 +825,7 @@ fn find(app: &App, text: &str, limit: usize) -> Result<SearchResult, Problem> {
         return Err(Problem::invalid(format!("limitは1から{MAX_LIMIT}までにしてください: {limit}")));
     }
     let words = app.tokenizer.wakachi(text).map_err(Problem::invalid)?;
-    Ok(app.dataset.index.search(&words, limit + 1))
+    Ok(collection.dataset.index.search(&words, limit + 1))
 }
 
 fn query(hit: Option<&Hit>) -> Query {
@@ -473,17 +835,17 @@ fn query(hit: Option<&Hit>) -> Query {
     }
 }
 
-fn document(app: &App, rank: usize, hit: &Hit, include_text: bool) -> Document {
+fn document(dataset: &Dataset, rank: usize, hit: &Hit, include_text: bool) -> Document {
     let line = hit.document.expect("クエリ文書は先頭だけにある");
     Document {
         id: id(hit),
         rank,
-        name: app.dataset.names[line].clone(),
+        name: dataset.names[line].clone(),
         // 丸め誤差で1をわずかに超えることがある
         similarity: hit.similarity.min(1.0),
         keyword: hit.keyword.clone(),
         contributions: Contribution::list(hit),
-        text: include_text.then(|| app.dataset.texts[line].clone()),
+        text: include_text.then(|| dataset.texts[line].clone()),
     }
 }
 

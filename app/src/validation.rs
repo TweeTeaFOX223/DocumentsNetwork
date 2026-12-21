@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::fmt;
 
 use serde::Serialize;
+use utoipa::ToSchema;
 
 use crate::dataset::Source;
 use crate::overview::MAX_GROUPS;
@@ -23,10 +24,10 @@ const LOW_AGREEMENT: f64 = 0.8;
 const LOW_DOCUMENT_AGREEMENT: f64 = 0.5;
 
 /// 検証の結果。
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Report {
-    /// 形式(`lines`、`folder`、`csv`)
+    /// 形式(`lines`、`folder`、`csv`、`json`)
     pub format: &'static str,
     pub format_label: &'static str,
     pub documents: usize,
@@ -45,14 +46,15 @@ pub struct Report {
     pub warnings: Vec<Warning>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+/// 分類と、その分類の文書数。
+#[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct Category {
     pub name: String,
     pub documents: usize,
 }
 
 /// 1種類の警告。
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct Warning {
     /// 警告の種類を表す識別子(例: `duplicate_text`)
     pub code: &'static str,

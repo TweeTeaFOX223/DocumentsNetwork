@@ -13,8 +13,8 @@ pub fn app() -> App {
         .flat_map(|a| verbs.iter().map(move |v| format!("{a} が 公園 で {v}")))
         .chain((0..20).map(|i| format!("smart phone の 記事 {i}")))
         .collect();
-    App {
-        dataset: Dataset {
+    App::new(
+        Dataset {
             names: (0..texts.len()).map(|i| format!("文書 {i}.txt")).collect(),
             index: Index::new(texts.iter().map(String::as_str)),
             texts,
@@ -22,8 +22,7 @@ pub fn app() -> App {
             generated: false,
             report: Default::default(),
         },
-        tokenizer: Tokenizer::new().unwrap(),
-        seed: None,
-        map: Default::default(),
-    }
+        Tokenizer::new().unwrap(),
+        None,
+    )
 }

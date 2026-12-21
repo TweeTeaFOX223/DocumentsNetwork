@@ -8,6 +8,14 @@
     const temporaryColor = "#d9480f";
     const fadedColor = "rgba(160, 174, 190, 0.28)";
     const layoutNames = { TFDP: "t-FDP", SGD: "スパースストレス法", PMDS: "PivotMDS" };
+    // 検索対象のコレクション(URLの?collection=)。nullなら起動時に読み込んだdefault
+    const collection = new URLSearchParams(location.search).get("collection");
+    const collectionQuery = collection ? `collection=${encodeURIComponent(collection)}` : "";
+    if (collection) {
+        document.querySelector("#back-to-search").href = `./?${collectionQuery}`;
+        document.querySelector(".app-title").textContent = `コーパス全体の地図（おまけ）：${collection}`;
+        document.title = `コーパス全体の地図：${collection}`;
+    }
 
     const canvas = document.querySelector("#map-canvas");
     const context = canvas.getContext("2d");
@@ -56,7 +64,8 @@
 
     async function loadLayout(layout) {
         if (cache.has(layout)) return cache.get(layout);
-        const response = await fetch(`./api/map?layout=${encodeURIComponent(layout)}`);
+        const query = [`layout=${encodeURIComponent(layout)}`, collectionQuery].filter(Boolean).join("&");
+        const response = await fetch(`./api/map?${query}`);
         const body = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(body.error || `地図を取得できませんでした（${response.status}）`);
         cache.set(layout, body);
@@ -120,9 +129,12 @@
             item.append(button);
             return item;
         }));
+        const fromData = map.groupSource === "data";
+        document.querySelector("#legend-title").textContent = fromData ? "分類（データの分類）" : "分類（ファイル名から判定）";
         if (map.groupNames.length < 2) {
-            legend.closest("section").querySelector(".small-note").textContent =
-                "ファイル名が「名前-番号」の形式ではないため、分類していません。";
+            legend.closest("section").querySelector(".small-note").textContent = fromData
+                ? "データの分類が1種類だけのため、色分けしていません。"
+                : "ファイル名が「名前-番号」の形式ではないため、分類していません。";
         }
     }
 
@@ -399,7 +411,7 @@
         const text = paragraph("本文を読み込んでいます…", "doc-text");
         detail.replaceChildren(name, paragraph(meta.join(" ／ "), "doc-meta"), text);
         try {
-            const response = await fetch(`./api/map/documents/${i + 1}`);
+            const response = await fetch(`./api/map/documents/${i + 1}${collection ? `?${collectionQuery}` : ""}`);
             const body = await response.json();
             if (selected !== i) return;
             text.textContent = response.ok ? body.text : body.error;
@@ -431,7 +443,7 @@
             const response = await fetch("./api/v1/search", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ text, limit })
+                body: JSON.stringify(collection ? { text, limit, collection } : { text, limit })
             });
             const body = await response.json();
             if (!response.ok) throw new Error(body.detail || "検索できませんでした。");

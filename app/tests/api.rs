@@ -15,6 +15,7 @@ fn request(text: &str) -> GraphRequest {
         search_num: "10".to_owned(),
         seed: Some(1),
         remove_overlaps: false,
+        collection: None,
     }
 }
 

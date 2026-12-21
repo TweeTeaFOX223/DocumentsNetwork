@@ -6,3 +6,5 @@ services:
       - 3000:3000
     volumes:
       - ./0_data:/data:ro
+      # APIで登録したデータの保存先。--dataと同じ場所の0_collectionsを使う
+      - ./0_collections:/0_collections

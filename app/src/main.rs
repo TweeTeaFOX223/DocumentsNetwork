@@ -1,4 +1,5 @@
-use std::path::PathBuf;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::Arc;
 
@@ -19,6 +20,13 @@ struct Args {
     /// 省略時は、現在のフォルダ、実行ファイルのある場所の順に0_dataを探す
     #[arg(long, global = true)]
     data: Option<PathBuf>,
+    /// APIで登録したデータを保存するフォルダ。省略時は、--dataのフォルダと同じ場所の0_collections
+    #[arg(long, value_name = "DIR")]
+    store: Option<PathBuf>,
+    /// このPC以外からAPIでデータを登録・削除するときに必要なトークン。
+    /// 指定しなければ、このPCからだけ登録・削除できる
+    #[arg(long, value_name = "TOKEN", env = "DOCUMENTS_NETWORK_WRITE_TOKEN", hide_env_values = true)]
+    write_token: Option<String>,
     /// 待ち受けるアドレス。他のPCからも使う場合は0.0.0.0を指定する
     #[arg(long, default_value = "127.0.0.1")]
     host: String,
@@ -110,19 +118,41 @@ async fn run(args: Args) -> Result<(), String> {
         println!("警告があっても検索はできます。警告の一覧は、画面右上の「データ」からも確認できます。");
     }
 
+    let store = args.store.unwrap_or_else(|| default_store(&directory));
+    let mut app = App::new(dataset, tokenizer, args.seed);
+    for problem in app.collections.open_store(store.clone(), &app.tokenizer) {
+        eprintln!("警告: {problem}");
+    }
+    let stored: Vec<String> = app
+        .collections
+        .list()
+        .iter()
+        .filter(|c| !c.read_only)
+        .map(|c| format!("{}({}件)", c.name, c.dataset.texts.len()))
+        .collect();
+    println!("APIで登録したデータの保存先: {}", store.display());
+    if !stored.is_empty() {
+        println!("APIで登録したデータ: {}", stored.join("、"));
+    }
+    if args.write_token.is_some() {
+        println!("このPC以外からも、トークンを付ければAPIでデータを登録・削除できます。");
+    }
+    app.write_token = args.write_token;
+
     let url = format!("http://localhost:{}/", args.port);
     println!("起動しました。次のURLを開いてください: {url}");
     println!("終了するには、Ctrl+Cを押すか、このウィンドウを閉じてください。");
     if !args.no_open {
         open_browser(&url);
     }
-    let app = Arc::new(App { dataset, tokenizer, seed: args.seed, map: Default::default() });
     let access = Access { hosts: args.allow_host, origins: args.allow_origin };
-    axum::serve(listener, router(app, access)).await.map_err(|e| e.to_string())
+    // 登録と削除の許可に、接続元のアドレスを使う
+    let service = router(Arc::new(app), access).into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, service).await.map_err(|e| e.to_string())
 }
 
 /// `check`コマンド。結果を表示し、`report`があればJSONでも保存する。
-fn check(directory: &std::path::Path, strict: bool, report: Option<&std::path::Path>) -> ExitCode {
+fn check(directory: &Path, strict: bool, report: Option<&Path>) -> ExitCode {
     println!("データを検証しています: {}", directory.display());
     let result = Tokenizer::new().and_then(|tokenizer| Dataset::load(directory, &tokenizer));
     let (code, json) = match &result {
@@ -155,6 +185,12 @@ fn check(directory: &std::path::Path, strict: bool, report: Option<&std::path::P
         println!("検証の結果を保存しました: {}", path.display());
     }
     ExitCode::from(code)
+}
+
+/// `--data`のフォルダ(ファイルなら、それを置いたフォルダ)と同じ場所の`0_collections`。
+fn default_store(data: &Path) -> PathBuf {
+    let folder = if data.is_file() { data.parent().unwrap_or(Path::new("")) } else { data };
+    folder.parent().unwrap_or(Path::new("")).join("0_collections")
 }
 
 fn default_data_directory() -> PathBuf {

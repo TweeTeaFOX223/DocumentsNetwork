@@ -92,6 +92,31 @@
                 font-size: 13px;
                 line-height: 1.6;
             }
+            .collection-row {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                margin-bottom: 10px;
+                padding-bottom: 10px;
+                border-bottom: 1px solid #d3dbe4;
+            }
+            .collection-row label {
+                color: #556576;
+            }
+            .collection-row select {
+                flex: 1;
+                min-width: 0;
+                min-height: 32px;
+                padding: 2px 6px;
+                border: 1px solid #9fb0c2;
+                border-radius: 4px;
+                background: #ffffff;
+                font: inherit;
+            }
+            .collection-row select:focus-visible {
+                outline: 2px solid #1b64be;
+                outline-offset: 2px;
+            }
             .dataset-facts {
                 display: grid;
                 grid-template-columns: max-content minmax(0, 1fr);
@@ -1246,13 +1271,17 @@
                 <details id="dataset-info" class="dataset-info" hidden>
                     <summary class="ui basic button"><span id="dataset-summary">データ</span></summary>
                     <div class="dataset-panel" role="region" aria-labelledby="dataset-summary">
+                        <div id="collection-row" class="collection-row" hidden>
+                            <label for="collection-select">検索対象</label>
+                            <select id="collection-select"></select>
+                        </div>
                         <dl id="dataset-facts" class="dataset-facts"></dl>
                         <div id="dataset-warnings"></div>
                         <p class="dataset-panel-note">データの形式と検証の内容は、READMEの「検索対象の文章データを配置」で説明しています。サーバーを起動せずに検証だけ行うには、<code>documents-network check</code> を使います。</p>
                     </div>
                 </details>
                 <button id="open-architecture-guide" class="ui basic button" type="button">アプリのシーケンス図</button>
-                <a class="ui basic button" href="./map.html">コーパス全体の地図（おまけ）</a>
+                <a id="map-link" class="ui basic button" href="./map.html">コーパス全体の地図（おまけ）</a>
                 <a class="ui basic button" href="https://github.com/o-zack-0390/DocumentsNetwork" target="_blank" rel="noopener noreferrer">リポジトリ/説明書</a>
             </div>
         </header>
@@ -1360,7 +1389,7 @@
                             <li><strong>画面（ブラウザ）</strong>: クエリ文書の入力、設定の選択、ネットワーク図の表示、本文の検索、似ている理由の表示、通信ログの記録、品質の評価を行います。</li>
                             <li><strong>分かち書き（<code>/api/wakachi</code>）</strong>: クエリ文書を前処理し、内蔵の IPADIC 辞書で単語に分けます。</li>
                             <li><strong>グラフ生成（<code>/api/graph</code>）</strong>: 索引で見つけた類似文書から構成グラフを作り、座標を計算して JSON で返します。</li>
-                            <li><strong>索引</strong>: 起動時に <code>0_data</code> のデータ（フォルダ形式、CSV形式、<code>uid.txt</code>・<code>doc.txt</code>・<code>wakachi.txt</code> の3ファイル形式）を読み込んで検証し、索引を作ってメモリ上に保持します。類似文書の検索と、類似貢献度の計算を行います。分かち書きがなければ、内蔵の解析器で本文から生成します。検証の結果は、画面右上の「データ」に表示します。</li>
+                            <li><strong>索引</strong>: 起動時に <code>0_data</code> のデータ（フォルダ形式、CSV形式、<code>uid.txt</code>・<code>doc.txt</code>・<code>wakachi.txt</code> の3ファイル形式）を読み込んで検証し、索引を作ってメモリ上に保持します。類似文書の検索と、類似貢献度の計算を行います。分かち書きがなければ、内蔵の解析器で本文から生成します。検証の結果は、画面右上の「データ」に表示します。<code>/api/v1/collections</code> でデータを名前付きで登録すると（コレクション）、<code>0_collections</code> に保存し、「データ」で検索対象を切り替えられます。</li>
                             <li><strong>外部アプリ向けのAPI（<code>/api/v1</code>）</strong>: 同じ索引と計算を、ほかのアプリから使うための入口です。この画面では使いません。分かち書きもまとめて行うため、1回の呼び出しで結果が返ります。</li>
                             <li><strong>コーパス全体の地図（<code>/map.html</code>、おまけ）</strong>: 検索対象の全文書を1枚に配置する別の画面です。研究の手法と評価（<code>cv</code>、<code>on</code>）は使いません。地図は最初に開いたときに計算し、サーバーを止めるまで保持します。</li>
                         </ul>
@@ -2491,6 +2520,8 @@
                     searchNum: option.search,
                     removeOverlaps: option.removeOverlaps === true
                 };
+                // 起動時に読み込んだデータ(default)以外を検索するときだけ送る
+                if (currentCollection) requestPayload.collection = currentCollection;
                 const logRecord = createLogRecord(requestPayload);
                 let responseReceived = false;
 
@@ -3803,22 +3834,34 @@ sequenceDiagram
                 architectureMermaidRendered = true;
             }
 
+            /* 検索対象のコレクション(URLの?collection=)。nullなら起動時に読み込んだdefault */
+            const currentCollection = new URLSearchParams(location.search).get("collection");
+
             /* 読み込んだデータの概要と、検証の警告を表示する */
             async function renderDatasetInfo()
             {
                 const details = document.querySelector("#dataset-info");
+                const query = currentCollection ? `?collection=${encodeURIComponent(currentCollection)}` : "";
+                document.querySelector("#map-link").href = `./map.html${query}`;
                 let report;
                 try {
-                    const response = await fetch("./api/dataset");
-                    if (!response.ok) return;
+                    const response = await fetch(`./api/dataset${query}`);
+                    if (!response.ok) {
+                        const body = await response.json().catch(() => ({}));
+                        setGenerationStatus(body.error || "検索対象のデータを読み込めません。", true);
+                        return;
+                    }
                     report = await response.json();
                 } catch {
                     return;
                 }
+                renderCollectionSelect();
                 const number = (n) => n.toLocaleString("ja-JP");
                 const count = report.warnings.length;
                 const summary = document.querySelector("#dataset-summary");
-                summary.textContent = `データ ${number(report.documents)}件`;
+                summary.textContent = currentCollection
+                    ? `データ ${currentCollection} ${number(report.documents)}件`
+                    : `データ ${number(report.documents)}件`;
                 if (count > 0) {
                     const badge = document.createElement("span");
                     badge.className = "dataset-warning-badge";
@@ -3826,7 +3869,7 @@ sequenceDiagram
                     summary.after(badge);
                 }
                 summary.parentElement.setAttribute("aria-label",
-                    `読み込んだデータ：${number(report.documents)}件、警告${count > 0 ? `${count}種類` : "なし"}`);
+                    `検索対象のデータ：${currentCollection || "default"}、${number(report.documents)}件、警告${count > 0 ? `${count}種類` : "なし"}`);
 
                 let wakachi = "内蔵の解析器で生成";
                 if (!report.generated) {
@@ -3889,6 +3932,37 @@ sequenceDiagram
                     details.querySelector("summary").focus();
                 });
                 details.hidden = false;
+            }
+
+            /* APIで登録したコレクションがあれば、検索対象を切り替えられるようにする */
+            async function renderCollectionSelect()
+            {
+                let collections;
+                try {
+                    const response = await fetch("./api/v1/collections");
+                    if (!response.ok) return;
+                    collections = await response.json();
+                } catch {
+                    return;
+                }
+                if (collections.length < 2) return;
+                const select = document.querySelector("#collection-select");
+                const current = currentCollection || "default";
+                select.replaceChildren(...collections.map((collection) => {
+                    const option = document.createElement("option");
+                    option.value = collection.name;
+                    const label = collection.readOnly ? `${collection.name}（起動時のデータ）` : collection.name;
+                    option.textContent = `${label} ${collection.documents.toLocaleString("ja-JP")}件`;
+                    option.selected = collection.name === current;
+                    return option;
+                }));
+                select.addEventListener("change", () => {
+                    const url = new URL(location.href);
+                    if (select.value === "default") url.searchParams.delete("collection");
+                    else url.searchParams.set("collection", select.value);
+                    location.href = url.href;
+                });
+                document.querySelector("#collection-row").hidden = false;
             }
 
             function bindArchitectureGuideModal()
