@@ -357,6 +357,19 @@ async fn 仕様書と実際の応答が一致する() {
     let json_type = "application/json";
     let health = get("/api/v1/health").await;
     assert_matches(&document, &response("get", "/api/v1/health", "200", json_type), &health.body, "health");
+    for (path, actual) in [
+        ("/api/v1/collections", "/api/v1/collections"),
+        ("/api/v1/collections/{name}", "/api/v1/collections/default"),
+    ] {
+        let reply = get(actual).await;
+        assert_eq!(reply.status, 200);
+        assert_matches(&document, &response("get", path, "200", json_type), &reply.body, path);
+    }
+    assert_eq!(document["components"]["securitySchemes"]["writeToken"]["scheme"], "bearer");
+    for method in ["put", "delete"] {
+        let security = &document["paths"]["/api/v1/collections/{name}"][method]["security"];
+        assert_eq!(*security, json!([{}, { "writeToken": [] }]), "{method}");
+    }
     for path in ["/api/v1/search", "/api/v1/graph"] {
         let body = json!({ "text": "犬が走る", "includeText": true });
         let reply = post(path, body).await;

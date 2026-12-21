@@ -2,6 +2,8 @@
 !app
 app/target
 !client/index.html
+!client/map.html
+!client/map.js
 !client/quality-metrics.js
 !client/vendor
 !LICENSE

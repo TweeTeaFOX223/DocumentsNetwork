@@ -1391,7 +1391,7 @@
                             <li><strong>グラフ生成（<code>/api/graph</code>）</strong>: 索引で見つけた類似文書から構成グラフを作り、座標を計算して JSON で返します。</li>
                             <li><strong>索引</strong>: 起動時に <code>0_data</code> のデータ（フォルダ形式、CSV形式、<code>uid.txt</code>・<code>doc.txt</code>・<code>wakachi.txt</code> の3ファイル形式）を読み込んで検証し、索引を作ってメモリ上に保持します。類似文書の検索と、類似貢献度の計算を行います。分かち書きがなければ、内蔵の解析器で本文から生成します。検証の結果は、画面右上の「データ」に表示します。<code>/api/v1/collections</code> でデータを名前付きで登録すると（コレクション）、<code>0_collections</code> に保存し、「データ」で検索対象を切り替えられます。</li>
                             <li><strong>外部アプリ向けのAPI（<code>/api/v1</code>）</strong>: 同じ索引と計算を、ほかのアプリから使うための入口です。この画面では使いません。分かち書きもまとめて行うため、1回の呼び出しで結果が返ります。</li>
-                            <li><strong>コーパス全体の地図（<code>/map.html</code>、おまけ）</strong>: 検索対象の全文書を1枚に配置する別の画面です。研究の手法と評価（<code>cv</code>、<code>on</code>）は使いません。地図は最初に開いたときに計算し、サーバーを止めるまで保持します。</li>
+                            <li><strong>コーパス全体の地図（<code>/map.html</code>、おまけ）</strong>: 検索対象の全文書を1枚に配置する別の画面です。研究の手法と評価（<code>cv</code>、<code>on</code>）は使いません。地図は最初に開いたときに計算し、サーバーを止めるか、そのコレクションがメモリから外れるまで保持します。</li>
                         </ul>
                     </section>
                     <section class="architecture-detail-card">
@@ -3843,12 +3843,23 @@ sequenceDiagram
                 const details = document.querySelector("#dataset-info");
                 const query = currentCollection ? `?collection=${encodeURIComponent(currentCollection)}` : "";
                 document.querySelector("#map-link").href = `./map.html${query}`;
+                details.addEventListener("keydown", (event) => {
+                    if (event.key !== "Escape") return;
+                    details.open = false;
+                    details.querySelector("summary").focus();
+                });
                 let report;
                 try {
                     const response = await fetch(`./api/dataset${query}`);
                     if (!response.ok) {
                         const body = await response.json().catch(() => ({}));
                         setGenerationStatus(body.error || "検索対象のデータを読み込めません。", true);
+                        if (currentCollection) {
+                            // 削除されたコレクションのURLを開いたときも、別のデータに切り替えられるようにする
+                            document.querySelector("#dataset-summary").textContent = "データ（見つかりません）";
+                            details.hidden = false;
+                            renderCollectionSelect();
+                        }
                         return;
                     }
                     report = await response.json();
@@ -3926,11 +3937,6 @@ sequenceDiagram
                         return box;
                     }));
                 }
-                details.addEventListener("keydown", (event) => {
-                    if (event.key !== "Escape") return;
-                    details.open = false;
-                    details.querySelector("summary").focus();
-                });
                 details.hidden = false;
             }
 
@@ -3945,9 +3951,10 @@ sequenceDiagram
                 } catch {
                     return;
                 }
-                if (collections.length < 2) return;
-                const select = document.querySelector("#collection-select");
                 const current = currentCollection || "default";
+                const isMissing = !collections.some((collection) => collection.name === current);
+                if (collections.length < 2 && !isMissing) return;
+                const select = document.querySelector("#collection-select");
                 select.replaceChildren(...collections.map((collection) => {
                     const option = document.createElement("option");
                     option.value = collection.name;
@@ -3956,6 +3963,13 @@ sequenceDiagram
                     option.selected = collection.name === current;
                     return option;
                 }));
+                if (isMissing) {
+                    const option = document.createElement("option");
+                    option.textContent = `${current}（見つかりません）`;
+                    option.disabled = true;
+                    option.selected = true;
+                    select.prepend(option);
+                }
                 select.addEventListener("change", () => {
                     const url = new URL(location.href);
                     if (select.value === "default") url.searchParams.delete("collection");

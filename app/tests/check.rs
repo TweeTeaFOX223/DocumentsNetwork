@@ -59,6 +59,16 @@ fn 警告はstrictのときだけ失敗にする() {
 }
 
 #[test]
+fn 引数の誤りは1を返す() {
+    let run = |argument: &str| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_documents-network"));
+        command.args(["check", argument]).output().unwrap().status.code()
+    };
+    assert_eq!(run("--unknown"), Some(1));
+    assert_eq!(run("--help"), Some(0));
+}
+
+#[test]
 fn 読み込めなければ1を返す() {
     let path = directory("error", &[("documents.csv", "name,text\na,b\nc,d,e\n")]);
     let (code, json) = check(&path, &[]);

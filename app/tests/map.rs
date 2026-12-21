@@ -6,7 +6,11 @@ use std::sync::Arc;
 
 use axum::body::{to_bytes, Body};
 use axum::http::{Request, StatusCode};
-use documents_network::server::{router, Access};
+use documents_network::dataset::Dataset;
+use documents_network::overview::MAX_DOCUMENTS;
+use documents_network::search::Index;
+use documents_network::server::{router, Access, App};
+use documents_network::tokenizer::Tokenizer;
 use serde_json::Value;
 use tower::ServiceExt;
 
@@ -102,6 +106,33 @@ async fn 地図で選んだ文書の本文を返す() {
     for id in ["0", "41", "x"] {
         let (status, _) = get(&format!("/api/map/documents/{id}")).await;
         assert!(status == 404 || status == 400, "{id} {status}");
+    }
+}
+
+#[tokio::test]
+async fn 文書が多すぎれば計算せずに断る() {
+    let texts = vec!["犬".to_owned(); MAX_DOCUMENTS + 1];
+    let dataset = Dataset {
+        names: texts.clone(),
+        index: Index::new(texts.iter().map(String::as_str)),
+        texts,
+        categories: None,
+        generated: false,
+        report: Default::default(),
+    };
+    let app = App::new(dataset, Tokenizer::new().unwrap(), None);
+    let request =
+        Request::builder().uri("/api/map?layout=PMDS").header("host", "localhost").body(Body::empty()).unwrap();
+    let response = router(Arc::new(app), Access::default()).oneshot(request).await.unwrap();
+    assert_eq!(response.status(), 422);
+    let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert!(body["error"].as_str().unwrap().contains("50,001件"), "{body}");
+}
+
+#[tokio::test]
+async fn 地図の画面を返す() {
+    for path in ["/map.html", "/map.js"] {
+        assert_eq!(get(path).await.0, 200, "{path}");
     }
 }
 

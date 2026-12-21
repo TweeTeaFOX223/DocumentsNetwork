@@ -43,6 +43,8 @@ jobs:
           docker compose up --build --detach
           curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-all-errors \
             --output /dev/null http://localhost:3000/
+          curl --fail --silent --show-error --output /dev/null http://localhost:3000/map.html
+          curl --fail --silent --show-error --output /dev/null http://localhost:3000/map.js
           curl --fail --silent --show-error http://localhost:3000/api/graph \
             --header 'Content-Type: application/json' \
             --data '{"name":"test","normalText":"スマートフォンの新製品が発売された","networkType":"KK","graphType":"KNN","searchNum":"50"}' \

@@ -435,6 +435,10 @@
             setStatus("検索する文章を入力してください。", true);
             return;
         }
+        if (!map) {
+            setStatus("地図を表示していないため、検索できません。", true);
+            return;
+        }
         const limit = Number(document.querySelector("#search-limit").value);
         const button = document.querySelector("#search-button");
         button.disabled = true;

@@ -142,9 +142,8 @@ pub fn inspect(
             same_names
                 .iter()
                 .map(|group| {
-                    let places: Vec<&str> =
-                        group.iter().map(|&i| source.locations[i].as_str()).collect();
-                    format!("「{}」: {}", source.names[group[0]], places.join("、"))
+                    let places = list_group(group, |i| source.locations[i].clone());
+                    format!("「{}」: {places}", source.names[group[0]])
                 })
                 .collect(),
         )
@@ -161,7 +160,7 @@ pub fn inspect(
             ),
             same_texts
                 .iter()
-                .map(|group| group.iter().map(|&i| label(i)).collect::<Vec<_>>().join("、"))
+                .map(|group| list_group(group, label))
                 .collect(),
         )
         .counted_in("組"));
@@ -240,6 +239,15 @@ pub fn inspect(
         seconds: 0.0,
         warnings,
     })
+}
+
+/// 1組の文書を「、」で並べる。同じ短文が何万件もあるデータで長くなりすぎないように、
+/// `EXAMPLES`件を超える分は件数だけにする。
+fn list_group(group: &[usize], label: impl Fn(usize) -> String) -> String {
+    let shown: Vec<String> = group.iter().take(EXAMPLES).map(|&i| label(i)).collect();
+    let rest = group.len() - shown.len();
+    let rest = if rest > 0 { format!("、ほか{}件", thousands(rest)) } else { String::new() };
+    shown.join("、") + &rest
 }
 
 /// 同じ値を持つ文書の組(2件以上)を、最初に現れた順に返す。`include`が偽の文書は数えない。
@@ -425,6 +433,20 @@ mod tests {
             warning(&report, "duplicate_text").unwrap().examples,
             ["2行目「a」、4行目「a」"]
         );
+    }
+
+    #[test]
+    fn 同じ文書が多くても例は長くならない() {
+        let report = run(&source(&["名無し"; 2000], &["草"; 2000], None), None);
+        let name = warning(&report, "duplicate_name").unwrap();
+        assert_eq!(name.count, 1);
+        assert_eq!(name.examples, ["「名無し」: 2行目、3行目、4行目、5行目、6行目、ほか1,995件"]);
+        let text = &warning(&report, "duplicate_text").unwrap().examples;
+        assert_eq!(text.len(), 1);
+        assert!(text[0].ends_with("6行目「名無し」、ほか1,995件"), "{}", text[0]);
+
+        let report = run(&source(&["a"; 5], &["草"; 5], None), None);
+        assert_eq!(warning(&report, "duplicate_name").unwrap().examples, ["「a」: 2行目、3行目、4行目、5行目、6行目"]);
     }
 
     #[test]

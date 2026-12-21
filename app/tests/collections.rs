@@ -190,7 +190,7 @@ async fn csvでも登録できる() {
 }
 
 #[tokio::test]
-async fn このpc以外からはトークンがなければ登録できない() {
+async fn 登録を許可する相手を制限する() {
     let server = server("remote", None);
     let reply = server.put_json("news", REMOTE, documents()).await;
     assert_eq!(reply.status, StatusCode::FORBIDDEN);
@@ -214,9 +214,14 @@ async fn このpc以外からはトークンがなければ登録できない() 
     assert_eq!(reply.status, StatusCode::FORBIDDEN);
     let reply = server.call("PUT", path, REMOTE, &[json, ("authorization", "Bearer secret")], body()).await;
     assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
-    // このPCからでも、誤ったトークンを付けたら断る
-    let reply = server.call("PUT", path, LOCAL, &[json, ("authorization", "Bearer wrong")], body()).await;
-    assert_eq!(reply.status, StatusCode::FORBIDDEN);
+    // このPCからでもトークンが必要(リバースプロキシを通ると、ほかのPCもこのPCに見えるため)
+    for headers in [&[json][..], &[json, ("authorization", "Bearer wrong")]] {
+        let reply = server.call("PUT", path, LOCAL, headers, body()).await;
+        assert_eq!(reply.status, StatusCode::FORBIDDEN);
+        assert_eq!(server.call("DELETE", path, LOCAL, headers, Body::empty()).await.status, StatusCode::FORBIDDEN);
+    }
+    let reply = server.call("PUT", path, LOCAL, &[json, ("authorization", "Bearer secret")], body()).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
 }
 
 fn server_with_token() -> Server {
@@ -231,8 +236,8 @@ async fn 誤った登録は種類の分かるエラーになる() {
         ("News", documents(), 422, "invalid_parameter"),
         ("con", documents(), 422, "invalid_parameter"),
         ("news", json!({ "documents": [] }), 422, "invalid_data"),
-        ("news", json!({ "documents": [{ "title": "a", "text": "b" }] }), 400, "invalid_json"),
-        ("news", json!({ "docs": [] }), 400, "invalid_json"),
+        ("news", json!({ "documents": [{ "title": "a", "text": "b" }] }), 422, "invalid_parameter"),
+        ("news", json!({ "docs": [] }), 422, "invalid_parameter"),
     ];
     for (name, body, status, code) in cases {
         let reply = server.put_json(name, LOCAL, body.clone()).await;
@@ -250,6 +255,11 @@ async fn 誤った登録は種類の分かるエラーになる() {
         .await;
     assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(reply.body["detail"].as_str().unwrap().contains("3行目"), "{}", reply.body);
+    let reply = server
+        .call("PUT", "/api/v1/collections/news", LOCAL, &[("content-type", "application/json")], "{".into())
+        .await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+    assert_eq!(reply.body["code"], "invalid_json");
     let reply = server
         .call("PUT", "/api/v1/collections/news", LOCAL, &[("content-type", "text/plain")], "x".into())
         .await;

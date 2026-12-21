@@ -351,13 +351,91 @@ fn read_csv(path: &Path) -> Result<Source, String> {
     parse_csv(&text, path, shift_jis)
 }
 
+/// CSVの行の先頭が、ファイルの何行目かを数える。
+///
+/// `csv`が返す行番号は、直前の行の`\r\n`の`\n`や空の行を読む前の値で、実際より小さくなることが
+/// あるため、位置(バイト)から数え直す。位置は小さい順に渡す。
+struct LineCounter<'a> {
+    bytes: &'a [u8],
+    at: usize,
+    line: u64,
+}
+
+impl<'a> LineCounter<'a> {
+    fn new(text: &'a str) -> Self {
+        Self { bytes: text.as_bytes(), at: 0, line: 1 }
+    }
+
+    fn line_at(&mut self, position: Option<&csv::Position>) -> u64 {
+        let mut end = position.map_or(self.at, |p| p.byte() as usize).min(self.bytes.len());
+        while matches!(self.bytes.get(end), Some(b'\r' | b'\n')) {
+            end += 1;
+        }
+        if end > self.at {
+            self.line += self.bytes[self.at..end].iter().filter(|&&b| b == b'\n').count() as u64;
+            self.at = end;
+        }
+        self.line
+    }
+}
+
+/// ダブルクォートの誤りを探し、誤りのある値が始まる行と、その説明を返す。
+///
+/// `csv`は、閉じられていない`"`があってもエラーにせず、次の`"`やファイルの最後までを1つの値として
+/// 読むため、複数の文書が1つにまとまってしまう。
+fn quote_error(text: &str) -> Option<(u64, &'static str)> {
+    enum State {
+        /// 値の先頭
+        Start,
+        /// `"`で囲んでいない値の中
+        Plain,
+        /// `"`で囲んだ値の中
+        Quoted,
+        /// 囲んだ値の中で`"`を読んだ直後。もう1つ続けば、値の中の`"`を表す
+        Quote,
+        /// 閉じた`"`の後の空白
+        Closed,
+    }
+    const UNCLOSED: &str = "値を囲む\"が正しく閉じられていません";
+    let (mut state, mut line, mut start, mut quotes) = (State::Start, 1, 1, 0usize);
+    let mut plain = None;
+    for byte in text.bytes() {
+        quotes += usize::from(byte == b'"');
+        state = match (state, byte) {
+            (State::Start, b'"') => {
+                start = line;
+                State::Quoted
+            }
+            (State::Quoted, b'"') => State::Quote,
+            (State::Quoted, _) => State::Quoted,
+            (State::Quote, b'"') => State::Quoted,
+            (_, b',' | b'\r' | b'\n') => State::Start,
+            (State::Quote | State::Closed, b' ' | b'\t') => State::Closed,
+            (State::Quote | State::Closed, _) => return Some((start, UNCLOSED)),
+            (State::Start | State::Plain, _) => {
+                if byte == b'"' {
+                    plain.get_or_insert(line);
+                }
+                State::Plain
+            }
+        };
+        line += u64::from(byte == b'\n');
+    }
+    if matches!(state, State::Quoted) {
+        return Some((start, UNCLOSED));
+    }
+    // 囲んでいない値の中の"は文字として読めるが、数が奇数なら、先頭の"を忘れた可能性が高い
+    plain.filter(|_| quotes % 2 == 1).map(|line| (line, "\"で囲んでいない値に\"が含まれています"))
+}
+
 /// CSV形式(RFC 4180)の文字列。1行目は見出しの行で、本文の列が必要。
 ///
 /// `path`は、エラーと警告で示す場所(APIで受け取ったCSVでは「送信したCSV」)。
 /// `shift_jis`は、Shift_JISとして読んだファイルの名前。
 pub fn parse_csv(text: &str, path: &Path, shift_jis: Vec<String>) -> Result<Source, String> {
     let mut reader = csv::ReaderBuilder::new().flexible(false).from_reader(text.as_bytes());
-    let headers = reader.headers().map_err(|e| csv_error(path, e))?.clone();
+    let mut lines = LineCounter::new(text);
+    let headers = reader.headers().map_err(|e| csv_error(path, e, &mut lines))?.clone();
     let column = |aliases: &[&str]| {
         headers.iter().position(|h| aliases.iter().any(|a| h.trim().eq_ignore_ascii_case(a)))
     };
@@ -375,6 +453,13 @@ pub fn parse_csv(text: &str, path: &Path, shift_jis: Vec<String>) -> Result<Sour
             found.join(", ")
         ));
     };
+    if let Some((line, reason)) = quote_error(text) {
+        return Err(format!(
+            "{}の{line}行目で、{reason}。カンマ、改行、\"を含む値は、値全体を\"で囲み、\
+             値の中の\"は\"\"のように2つ重ねてください。",
+            path.display()
+        ));
+    }
 
     let mut source = Source {
         format: Format::Csv,
@@ -387,23 +472,14 @@ pub fn parse_csv(text: &str, path: &Path, shift_jis: Vec<String>) -> Result<Sour
         warnings: Vec::new(),
     };
     let mut categories = Vec::new();
-    let mut last_line = 1;
     for record in reader.records() {
-        let record = record.map_err(|e| csv_error(path, e))?;
-        last_line = record.position().map_or(last_line, |p| p.line());
+        let record = record.map_err(|e| csv_error(path, e, &mut lines))?;
+        let line = lines.line_at(record.position());
         let field = |column: Option<usize>| column.and_then(|c| record.get(c)).unwrap_or("");
         source.names.push(field(name_column).trim().to_owned());
         source.texts.push(trim_text(field(Some(text_column))));
         categories.push(field(category_column).trim().to_owned());
-        source.locations.push(format!("{last_line}行目"));
-    }
-    // 引用符が閉じられていないと、ファイルの最後までが1つの値として読まれ、エラーにならない
-    if text.bytes().filter(|&b| b == b'"').count() % 2 == 1 {
-        return Err(format!(
-            "{}のダブルクォート(\")の数が奇数です。{last_line}行目以降で、値を囲む\"が閉じられていないか、\
-             \"で囲んでいない値に\"が含まれています。値の中の\"は、\"\"のように2つ重ねてください。",
-            path.display()
-        ));
+        source.locations.push(format!("{line}行目"));
     }
     if category_column.is_some() {
         source.categories = Some(categories);
@@ -469,15 +545,17 @@ impl Dataset {
         }
         let bytes = writer.into_inner().map_err(|e| failed(&e))?;
         let temporary = path.with_extension("csv.tmp");
-        std::fs::write(&temporary, bytes).map_err(|e| failed(&e))?;
-        std::fs::rename(&temporary, path).map_err(|e| failed(&e))
+        std::fs::write(&temporary, bytes).and_then(|()| std::fs::rename(&temporary, path)).map_err(|e| {
+            let _ = std::fs::remove_file(&temporary);
+            failed(&e)
+        })
     }
 }
 
-fn csv_error(path: &Path, error: csv::Error) -> String {
+fn csv_error(path: &Path, error: csv::Error, lines: &mut LineCounter) -> String {
     match error.kind() {
         csv::ErrorKind::UnequalLengths { pos, expected_len, len } => {
-            let line = pos.as_ref().map_or(0, csv::Position::line);
+            let line = lines.line_at(pos.as_ref());
             format!(
                 "{}の{line}行目は値が{len}個あり、見出しの行の{expected_len}個と合いません。\
                  値にカンマや改行が含まれる場合は、値全体を\"で囲んでください。",
@@ -730,7 +808,38 @@ mod tests {
     fn csvの引用符の閉じ忘れはエラーにする() {
         let error =
             read_only("quote", &[("documents.csv", b"name,text\na,\"b\nc,d\n")]).err().unwrap();
-        assert!(error.contains("ダブルクォート(\")の数が奇数です。2行目以降"), "{error}");
+        assert!(error.contains("2行目で、値を囲む\"が正しく閉じられていません"), "{error}");
+
+        // 閉じ忘れが偶数個でも、間の文書がまとまる前に気付く
+        let csv = "name,text\r\na,b\r\nc,\"犬\r\nd,猫\r\ne,\"馬\r\nf,鳥\r\n";
+        let error = read_only("quote-even", &[("documents.csv", csv.as_bytes())]).err().unwrap();
+        assert!(error.contains("3行目で、値を囲む\"が正しく閉じられていません"), "{error}");
+
+        let error = read_only("quote-plain", &[("documents.csv", b"name,text\na,b\nc,d\"\n")]).err().unwrap();
+        assert!(error.contains("3行目で、\"で囲んでいない値に"), "{error}");
+    }
+
+    #[test]
+    fn 正しい引用符はエラーにしない() {
+        let csv = "name,text\n\"\",\"\"\"犬\"\"\"\n\"a\" ,\"猫,\n馬\"\nb,\"鳥\"\"\"\nc,彼は\"はい\"と言った\nd,\"末尾\"";
+        let source = read_only("quote-valid", &[("documents.csv", csv.as_bytes())]).unwrap();
+        assert_eq!(source.texts, ["\"犬\"", "猫,\n馬", "鳥\"", "彼は\"はい\"と言った", "末尾"]);
+        assert_eq!(source.locations, ["2行目", "3行目", "5行目", "6行目", "7行目"]);
+    }
+
+    #[test]
+    fn csvの行番号は改行の種類や空の行によらない() {
+        // 3行目は空、4〜5行目は改行を含む1つの値
+        let csv = "text\n犬\n\n\"猫\n馬\"\n鳥\n";
+        for (label, newline) in [("lf", "\n"), ("crlf", "\r\n")] {
+            let good = csv.replace('\n', newline);
+            let source = read_only(&format!("lines-{label}"), &[("documents.csv", good.as_bytes())]).unwrap();
+            assert_eq!(source.locations, ["2行目", "4行目", "6行目"], "{label}");
+            let bad = format!("{good}a,b{newline}");
+            let error =
+                read_only(&format!("lines-bad-{label}"), &[("documents.csv", bad.as_bytes())]).err().unwrap();
+            assert!(error.contains("7行目は値が2個"), "{label}: {error}");
+        }
     }
 
     #[test]

@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::dataset::Dataset;
@@ -25,6 +26,8 @@ pub const DEFAULT: &str = "default";
 pub const FILE: &str = "documents.csv";
 /// 検証の結果を書くファイル。起動時はこれだけを読み、文書は使われたときに読み込む
 pub const REPORT: &str = "report.json";
+/// `report.json`のうち、検証の結果ではなく、元にした`documents.csv`の状態([`Stamp`])を書く項目
+const STAMP: &str = "csv";
 /// 同時にメモリに置く、登録したコレクションの数の既定値(`default`は数えない)
 pub const DEFAULT_MAX_LOADED: usize = 2;
 /// 名前の長さの上限
@@ -81,9 +84,29 @@ pub enum Refused {
     Failed(String),
 }
 
+/// `documents.csv`の大きさと更新日時。概要を作ったときから変わっていないかを調べる。
+///
+/// `report.json`との新旧では比べない。更新日時の古いファイルで差し替えられると、気付けないため。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Stamp {
+    bytes: u64,
+    /// 1970年からのナノ秒
+    modified: u64,
+}
+
+impl Stamp {
+    fn of(directory: &Path) -> Option<Self> {
+        let metadata = std::fs::metadata(directory.join(FILE)).ok()?;
+        let modified = metadata.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+        Some(Self { bytes: metadata.len(), modified: u64::try_from(modified.as_nanos()).ok()? })
+    }
+}
+
 /// 保存先にある、登録したコレクション1つ。
 struct Entry {
     summary: Summary,
+    /// `summary`の元にした`documents.csv`の状態
+    stamp: Option<Stamp>,
     loaded: Option<Arc<Collection>>,
     /// 最後に使った順番。大きいほど新しい
     last_used: u64,
@@ -100,6 +123,9 @@ pub struct Collections {
     store: Option<PathBuf>,
     /// 登録と削除を1つずつ行い、保存先のファイルを同時に書き換えないようにする
     writing: Mutex<()>,
+    /// 保存先からの読み込みを1つずつ行い、同時に多くのコレクションを求められてもメモリを使いすぎない
+    /// ようにする。`gate`の後に取る
+    loading: Mutex<()>,
     max_loaded: usize,
     clock: AtomicU64,
 }
@@ -126,20 +152,30 @@ fn report_of(dataset: &Dataset) -> Value {
     serde_json::to_value(&dataset.report).unwrap_or(Value::Null)
 }
 
-/// `report.json`を読む。`documents.csv`の方が新しい(手で書き換えた)場合や、読めない場合は`None`。
-fn read_report(directory: &Path) -> Option<Value> {
-    let modified = |file: &str| std::fs::metadata(directory.join(file)).and_then(|m| m.modified()).ok();
-    if modified(REPORT)? < modified(FILE)? {
-        return None;
-    }
-    let report: Value = serde_json::from_slice(&std::fs::read(directory.join(REPORT)).ok()?).ok()?;
+/// `report.json`を読む。`documents.csv`が作ったときから変わっている(手で書き換えた)場合や、
+/// 読めない場合は`None`。
+fn read_report(directory: &Path, stamp: Option<Stamp>) -> Option<Value> {
+    let mut report: Value = serde_json::from_slice(&std::fs::read(directory.join(REPORT)).ok()?).ok()?;
+    let recorded: Stamp = serde_json::from_value(report.as_object_mut()?.remove(STAMP)?).ok()?;
     report.get("documents")?.as_u64()?;
-    Some(report)
+    (Some(recorded) == stamp).then_some(report)
 }
 
-fn write_report(directory: &Path, report: &Value) -> Result<(), String> {
+/// 概要を保存する。`documents.csv`から作り直せるため、書けなくても続ける。古い概要は残さない。
+fn save_report(directory: &Path, report: &Value, stamp: Option<Stamp>) {
+    if let Err(message) = write_report(directory, report, stamp) {
+        let _ = std::fs::remove_file(directory.join(REPORT));
+        eprintln!("警告: {message}(次に起動したときに作り直します)");
+    }
+}
+
+fn write_report(directory: &Path, report: &Value, stamp: Option<Stamp>) -> Result<(), String> {
     let failed = |e: &dyn std::fmt::Display| format!("{}に保存できません: {e}", directory.join(REPORT).display());
-    let bytes = serde_json::to_vec_pretty(report).map_err(|e| failed(&e))?;
+    let mut report = report.clone();
+    if let Some(fields) = report.as_object_mut() {
+        fields.insert(STAMP.to_owned(), serde_json::to_value(stamp).map_err(|e| failed(&e))?);
+    }
+    let bytes = serde_json::to_vec_pretty(&report).map_err(|e| failed(&e))?;
     let temporary = directory.join(format!("{REPORT}.tmp"));
     std::fs::write(&temporary, bytes).map_err(|e| failed(&e))?;
     std::fs::rename(&temporary, directory.join(REPORT)).map_err(|e| failed(&e))
@@ -159,6 +195,7 @@ impl Collections {
             entries: Mutex::new(BTreeMap::new()),
             store: None,
             writing: Mutex::new(()),
+            loading: Mutex::new(()),
             max_loaded: DEFAULT_MAX_LOADED,
             clock: AtomicU64::new(0),
         }
@@ -175,7 +212,8 @@ impl Collections {
 
     /// 保存先を決め、保存してあるコレクションの概要を読む。文書は使われたときに読み込む。
     ///
-    /// `report.json`がない(手で置いた)か、`documents.csv`より古い場合は、一度読み込んで作り直す。
+    /// `report.json`がない(手で置いた)か、`documents.csv`がその後に
+    /// 変わっている場合は、一度読み込んで作り直す。
     /// 読み込めなかったコレクションは飛ばし、その理由を返す。保存先がまだなければ何もしない
     /// (最初に登録したときに作る)。
     pub fn open_store(&mut self, store: PathBuf, tokenizer: &Tokenizer) -> Vec<String> {
@@ -193,12 +231,13 @@ impl Collections {
             if check_name(&name).is_err() || !directory.join(FILE).is_file() {
                 continue;
             }
-            let report = match read_report(&directory) {
+            let stamp = Stamp::of(&directory);
+            let report = match read_report(&directory, stamp) {
                 Some(report) => report,
                 None => match Dataset::load(&directory.join(FILE), tokenizer) {
                     Ok(dataset) => {
                         let report = report_of(&dataset);
-                        if let Err(message) = write_report(&directory, &report) {
+                        if let Err(message) = write_report(&directory, &report, stamp) {
                             problems.push(message);
                         }
                         report
@@ -210,7 +249,7 @@ impl Collections {
                 },
             };
             let summary = summarize(&name, false, report);
-            entries.insert(name, Entry { summary, loaded: None, last_used: 0, gate: Arc::default() });
+            entries.insert(name, Entry { summary, stamp, loaded: None, last_used: 0, gate: Arc::default() });
         }
         self.store = Some(store);
         problems
@@ -277,15 +316,24 @@ impl Collections {
             };
             let _loading = lock(&gate);
             // 鍵を待つ間に、ほかの要求が読み込んだか、削除して登録し直したかもしれない
-            match lock(&self.entries).get(name) {
+            let known = match lock(&self.entries).get(name) {
                 None => return Ok(None),
                 Some(entry) if !Arc::ptr_eq(&entry.gate, &gate) => continue,
                 Some(entry) if entry.loaded.is_some() => continue,
-                Some(_) => {}
-            }
+                Some(entry) => entry.stamp,
+            };
+            let _one_at_a_time = lock(&self.loading);
             let store = self.store.as_ref().ok_or_else(|| "保存先がありません。".to_owned())?;
-            let dataset = Dataset::load(&store.join(name).join(FILE), tokenizer)
+            let directory = store.join(name);
+            let stamp = Stamp::of(&directory);
+            let dataset = Dataset::load(&directory.join(FILE), tokenizer)
                 .map_err(|message| format!("コレクション{name}を読み込めません: {message}"))?;
+            // 起動した後にファイルが書き換えられていたら、概要も合わせる
+            let update = (stamp.is_none() || stamp != known).then(|| {
+                let report = report_of(&dataset);
+                save_report(&directory, &report, stamp);
+                (summarize(name, false, report), stamp)
+            });
             let collection = Arc::new(Collection {
                 name: name.to_owned(),
                 dataset,
@@ -293,26 +341,27 @@ impl Collections {
                 read_only: false,
             });
             // 鍵を持っている間は、登録も削除もされない
-            self.install(name, None, collection.clone());
+            self.install(name, update, collection.clone());
             return Ok(Some(collection));
         }
     }
 
-    /// メモリに置き、上限を超えたら最も長く使われていないものを外す。
-    fn install(&self, name: &str, summary: Option<Summary>, collection: Arc<Collection>) {
+    /// メモリに置き、上限を超えたら最も長く使われていないものを外す。`update`は新しい概要。
+    fn install(&self, name: &str, update: Option<(Summary, Option<Stamp>)>, collection: Arc<Collection>) {
         let mut entries = lock(&self.entries);
         let last_used = self.tick();
         match entries.get_mut(name) {
             Some(entry) => {
-                if let Some(summary) = summary {
+                if let Some((summary, stamp)) = update {
                     entry.summary = summary;
+                    entry.stamp = stamp;
                 }
                 entry.loaded = Some(collection);
                 entry.last_used = last_used;
             }
             None => {
-                let summary = summary.expect("新しいコレクションには概要がある");
-                let entry = Entry { summary, loaded: Some(collection), last_used, gate: Arc::default() };
+                let (summary, stamp) = update.expect("新しいコレクションには概要がある");
+                let entry = Entry { summary, stamp, loaded: Some(collection), last_used, gate: Arc::default() };
                 entries.insert(name.to_owned(), entry);
             }
         }
@@ -340,20 +389,30 @@ impl Collections {
     /// 保存先に書き込んでから、検索に使うデータを差し替える。差し替えたデータはメモリに置く。
     ///
     /// 検索中の要求は古いデータで続き、次の要求から新しいデータを使う。
+    ///
+    /// `documents.csv`を置き換えられたら成功、置き換えられなければ何も変えずに失敗とする。
+    /// `report.json`は`documents.csv`から作り直せるため、書けなくても失敗にしない。
     pub fn save(&self, name: &str, dataset: Dataset) -> Result<Saved, Refused> {
         let directory = self.writable(name)?;
         let _writing = lock(&self.writing);
         let gate = lock(&self.entries).get(name).map(|entry| entry.gate.clone());
         let _loading = gate.as_ref().map(|gate| lock(gate));
+        let existed = directory.exists();
         std::fs::create_dir_all(&directory).map_err(|e| {
             Refused::Failed(format!("{}を作れません: {e}", directory.display()))
         })?;
-        dataset.save_csv(&directory.join(FILE)).map_err(Refused::Failed)?;
+        if let Err(message) = dataset.save_csv(&directory.join(FILE)) {
+            if !existed {
+                let _ = std::fs::remove_dir(&directory);
+            }
+            return Err(Refused::Failed(message));
+        }
         let report = report_of(&dataset);
-        write_report(&directory, &report).map_err(Refused::Failed)?;
+        let stamp = Stamp::of(&directory);
+        save_report(&directory, &report, stamp);
         let collection =
             Arc::new(Collection { name: name.to_owned(), dataset, map: MapCache::default(), read_only: false });
-        self.install(name, Some(summarize(name, false, report)), collection);
+        self.install(name, Some((summarize(name, false, report), stamp)), collection);
         Ok(if gate.is_some() { Saved::Replaced } else { Saved::Created })
     }
 
@@ -483,6 +542,46 @@ mod tests {
     }
 
     #[test]
+    fn 保存に失敗したら何も変えず概要だけ書けなければ登録する() {
+        let tokenizer = Tokenizer::new().unwrap();
+        let store = temporary_store("failure");
+        let mut collections = Collections::new(dataset(&["既定の文書"], &tokenizer));
+        collections.set_max_loaded(1);
+        collections.open_store(store.clone(), &tokenizer);
+        collections.save("news", dataset(&["古い"], &tokenizer)).unwrap();
+        let texts = |collections: &Collections, name: &str| {
+            collections.get(name, &tokenizer).unwrap().unwrap().dataset.texts.clone()
+        };
+
+        // 書き込み先と同じ名前のフォルダがあると、ファイルを書けない
+        let blocked = store.join("news").join("documents.csv.tmp");
+        std::fs::create_dir(&blocked).unwrap();
+        let result = collections.save("news", dataset(&["新しい", "データ"], &tokenizer));
+        assert!(matches!(result, Err(Refused::Failed(_))), "{result:?}");
+        std::fs::remove_dir(&blocked).unwrap();
+        assert_eq!(texts(&collections, "news"), ["古い"]);
+        collections.save("other", dataset(&["別"], &tokenizer)).unwrap();
+        assert_eq!(loaded(&collections), ["other"]);
+        assert_eq!(texts(&collections, "news"), ["古い"], "読み込み直しても古いデータのまま");
+
+        // 概要だけ書けないときは、登録は成功し、メモリ、保存先、次の起動のどれでも新しいデータになる
+        for (name, saved) in [("news", Saved::Replaced), ("first", Saved::Created)] {
+            std::fs::create_dir_all(store.join(name).join("report.json.tmp")).unwrap();
+            assert_eq!(collections.save(name, dataset(&["新しい", "データ"], &tokenizer)), Ok(saved));
+            assert_eq!(collections.summary(name).unwrap().documents, 2);
+            collections.get("other", &tokenizer).unwrap().unwrap();
+            assert_eq!(texts(&collections, name), ["新しい", "データ"]);
+            assert!(!store.join(name).join(REPORT).exists());
+            std::fs::remove_dir(store.join(name).join("report.json.tmp")).unwrap();
+        }
+        let mut reopened = Collections::new(dataset(&["既定の文書"], &tokenizer));
+        assert!(reopened.open_store(store.clone(), &tokenizer).is_empty());
+        assert_eq!(reopened.summary("news").unwrap().documents, 2);
+        assert_eq!(reopened.summary("first").unwrap().documents, 2);
+        std::fs::remove_dir_all(&store).unwrap();
+    }
+
+    #[test]
     fn 上限を超えたら最も長く使われていないものを外す() {
         let tokenizer = Tokenizer::new().unwrap();
         let store = temporary_store("limit");
@@ -533,6 +632,54 @@ mod tests {
     }
 
     #[test]
+    fn 登録と削除と読み込みが重なっても古いデータを返さない() {
+        let tokenizer = Tokenizer::new().unwrap();
+        let store = temporary_store("race");
+        let mut collections = Collections::new(dataset(&["既定の文書"], &tokenizer));
+        collections.set_max_loaded(2);
+        collections.open_store(store.clone(), &tokenizer);
+        let names = ["a", "b", "c", "d"];
+        // 終わった登録(または削除)の回数。これより古いデータを返してはならない
+        let done: [AtomicU64; 4] = Default::default();
+        let running = AtomicU64::new(2);
+        std::thread::scope(|scope| {
+            for writer in 0..2 {
+                let (collections, tokenizer, done, running) = (&collections, &tokenizer, &done, &running);
+                scope.spawn(move || {
+                    for version in 1..=60 {
+                        for k in [writer, writer + 2] {
+                            if version % 4 == 0 {
+                                collections.delete(names[k]).unwrap();
+                            } else {
+                                let text = version.to_string();
+                                collections.save(names[k], dataset(&[&text], tokenizer)).unwrap();
+                            }
+                            done[k].store(version, Ordering::SeqCst);
+                        }
+                    }
+                    running.fetch_sub(1, Ordering::SeqCst);
+                });
+            }
+            for reader in 0..4 {
+                let (collections, tokenizer, done, running) = (&collections, &tokenizer, &done, &running);
+                scope.spawn(move || {
+                    let mut k = reader;
+                    while running.load(Ordering::SeqCst) > 0 {
+                        k = (k + 1) % names.len();
+                        let finished = done[k].load(Ordering::SeqCst);
+                        if let Some(found) = collections.get(names[k], tokenizer).unwrap() {
+                            let version: u64 = found.dataset.texts[0].parse().unwrap();
+                            assert!(version >= finished, "{version} < {finished}");
+                        }
+                        assert!(loaded(collections).len() <= 2);
+                    }
+                });
+            }
+        });
+        std::fs::remove_dir_all(&store).unwrap();
+    }
+
+    #[test]
     fn 概要がないか古ければ作り直す() {
         let tokenizer = Tokenizer::new().unwrap();
         let store = temporary_store("report");
@@ -544,14 +691,22 @@ mod tests {
         assert_eq!(collections.summary("manual").unwrap().documents, 3);
         assert!(store.join("manual").join(REPORT).is_file());
 
-        // CSVを書き換えると、report.jsonより新しくなる
+        // 更新日時の古いCSVで差し替えても気付く
         let csv = store.join("manual").join(FILE);
         std::fs::write(&csv, "text\n犬が走る\n").unwrap();
-        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(10);
-        std::fs::File::options().write(true).open(&csv).unwrap().set_modified(later).unwrap();
+        let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options().write(true).open(&csv).unwrap().set_modified(earlier).unwrap();
         let mut reopened = Collections::new(dataset(&["既定の文書"], &tokenizer));
         assert!(reopened.open_store(store.clone(), &tokenizer).is_empty());
         assert_eq!(reopened.summary("manual").unwrap().documents, 1);
+        assert!(reopened.summary("manual").unwrap().report.get(STAMP).is_none(), "応答には含めない");
+
+        // 起動した後の書き換えは、読み込んだときに概要へ反映する。次の起動では作り直さない
+        std::fs::write(&csv, "text\n犬が走る\n猫が鳴く\n").unwrap();
+        assert_eq!(reopened.get("manual", &tokenizer).unwrap().unwrap().dataset.texts.len(), 2);
+        assert_eq!(reopened.summary("manual").unwrap().documents, 2);
+        let directory = store.join("manual");
+        assert!(read_report(&directory, Stamp::of(&directory)).is_some());
 
         // 読み込めないCSVは飛ばす
         std::fs::create_dir_all(store.join("broken")).unwrap();

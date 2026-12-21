@@ -16,7 +16,8 @@ use axum::{Json, Router};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tower_http::cors::CorsLayer;
-use utoipa::{OpenApi, ToSchema};
+use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
+use utoipa::{Modify, OpenApi, ToSchema};
 
 use crate::collection::{self, Collection, Refused, Saved, Summary};
 use crate::dataset::{self, Dataset};
@@ -40,8 +41,9 @@ const QUERY_ID: usize = 0;
         description = "類似貢献度に基づいて、文章に似ている文書を検索し、ネットワーク図の座標を計算するAPI。\n\n\
                        エラーはRFC 9457の形式(application/problem+json)で返す。\n\n\
                        検索対象のデータ(コレクション)は、起動時に読み込んだ`default`のほかに、\
-                       `PUT /api/v1/collections/{name}`で登録できる。登録と削除は、サーバーと同じPCからか、\
-                       起動時に`--write-token`で指定したトークンを`Authorization: Bearer`で送った場合だけ受け付ける。",
+                       `PUT /api/v1/collections/{name}`で登録できる。登録と削除は、サーバーと同じPCからだけ受け付ける。\
+                       起動時に`--write-token`でトークンを指定した場合は、どのPCからでも、\
+                       そのトークンを`Authorization: Bearer`で送ったときだけ受け付ける。",
         license(name = "MIT", identifier = "MIT")
     ),
     paths(
@@ -53,9 +55,26 @@ const QUERY_ID: usize = 0;
         put_collection,
         delete_collection,
         openapi
-    )
+    ),
+    modifiers(&WriteToken)
 )]
 struct Specification;
+
+/// 仕様書に、登録と削除で使うトークンの送り方を加える。
+struct WriteToken;
+
+impl Modify for WriteToken {
+    fn modify(&self, document: &mut utoipa::openapi::OpenApi) {
+        let scheme = HttpBuilder::new()
+            .scheme(HttpAuthScheme::Bearer)
+            .description(Some("起動時に`--write-token`で指定したトークン。指定していなければ不要(同じPCからだけ使える)"))
+            .build();
+        document
+            .components
+            .get_or_insert_with(Default::default)
+            .add_security_scheme("writeToken", SecurityScheme::Http(scheme));
+    }
+}
 
 /// 検索の条件。
 #[derive(Deserialize, ToSchema)]
@@ -285,9 +304,9 @@ pub enum ProblemCode {
     CollectionNotFound,
     /// `default`は起動時に読み込んだデータのため、変更できない
     ReadOnlyCollection,
-    /// データの登録と削除を許可していない(このPC以外からで、トークンがない、または誤っている)
+    /// データの登録と削除を許可していない(トークンがないか誤っている、またはトークンを使わない設定でほかのPCから送った)
     WriteNotAllowed,
-    /// Content-Typeが`application/json`ではない
+    /// Content-Typeが`application/json`ではない(登録では、`application/json`でも`text/csv`でもない)
     UnsupportedMediaType,
     /// リクエストが大きすぎる
     PayloadTooLarge,
@@ -295,7 +314,7 @@ pub enum ProblemCode {
     HostNotAllowed,
     /// URLが誤っている
     NotFound,
-    /// GETとPOSTを取り違えている
+    /// このURLでは使えないメソッドを使った
     MethodNotAllowed,
     /// サーバー内部の誤り
     Internal,
@@ -605,6 +624,7 @@ async fn get_collection(
         (CollectionRequest = "application/json"),
         (String = "text/csv", example = "name,text,category\n野球の試合,昨日の試合は延長戦になった。,スポーツ\n")
     )),
+    security((), ("writeToken" = [])),
     responses(
         (status = 201, description = "新しく登録した", body = CollectionDetail),
         (status = 200, description = "同じ名前のコレクションを置き換えた", body = CollectionDetail),
@@ -658,11 +678,15 @@ async fn put_collection(
         };
         let source = if is_json {
             let request: CollectionRequest = serde_json::from_slice(&body).map_err(|e| {
-                Problem::new(
-                    StatusCode::BAD_REQUEST,
-                    ProblemCode::InvalidJson,
-                    format!("JSONとして読み取れないか、項目名が正しくありません: {e}"),
-                )
+                if e.is_data() {
+                    Problem::invalid(format!("項目名か値が正しくありません: {e}"))
+                } else {
+                    Problem::new(
+                        StatusCode::BAD_REQUEST,
+                        ProblemCode::InvalidJson,
+                        format!("JSONとして読み取れません。文字コードはUTF-8にしてください: {e}"),
+                    )
+                }
             })?;
             let documents = request
                 .documents
@@ -700,6 +724,7 @@ async fn put_collection(
     delete,
     path = "/api/v1/collections/{name}",
     params(("name" = String, Path, description = "コレクションの名前")),
+    security((), ("writeToken" = [])),
     responses(
         (status = 204, description = "削除した"),
         (status = "4XX", body = Problem, content_type = "application/problem+json"),
@@ -748,8 +773,10 @@ fn refused(reason: Refused) -> Problem {
 
 /// データの登録と削除を許可されたリクエスト。
 ///
-/// サーバーと同じPCからのリクエストは許可する。ほかのPCからは、起動時に`--write-token`で
-/// 指定したトークンを`Authorization: Bearer <トークン>`で送った場合だけ許可する。
+/// 起動時に`--write-token`でトークンを指定した場合は、どのPCからでも、そのトークンを
+/// `Authorization: Bearer <トークン>`で送ったリクエストだけを許可する。同じPCからでも求めるのは、
+/// 同じPCで動くリバースプロキシを通ると、ほかのPCからの接続もこのPCからに見えるため。
+/// 指定していなければ、サーバーと同じPCからのリクエストだけを許可する。
 /// ブラウザで動く別のサイトからは、`--allow-origin`で許可していても登録と削除はできない
 /// (CORSでPUTとDELETEを許可していないため)。
 pub struct Writer;
@@ -773,10 +800,10 @@ impl FromRequestParts<Arc<App>> for Writer {
         match (&app.write_token, given) {
             (Some(expected), Some(given)) if same(expected.as_bytes(), given.as_bytes()) => Ok(Self),
             (_, Some(_)) => deny("トークンが正しくありません。"),
-            _ if local => Ok(Self),
             (Some(_), None) => {
-                deny("このPC以外から登録・削除するには、Authorization: Bearer <トークン>を付けてください。")
+                deny("登録・削除するには、Authorization: Bearer <トークン>を付けてください。")
             }
+            (None, None) if local => Ok(Self),
             (None, None) => deny(
                 "このPC以外からは登録・削除できません。許可する場合は、--write-tokenでトークンを指定して起動してください。",
             ),

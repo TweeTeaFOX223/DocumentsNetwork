@@ -22,6 +22,7 @@ use crate::layout::{self, LayoutType, Point};
 use crate::overview::{self, Labels, MapLayout};
 use crate::search::{cosine, Hit, SearchResult};
 use crate::tokenizer::Tokenizer;
+use crate::validation::thousands;
 
 /// 受け付けるリクエストの上限
 const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
@@ -44,7 +45,7 @@ pub struct App {
     pub tokenizer: Tokenizer,
     /// 初期配置に使う乱数の種。`None`なら、CEとKKはリクエストのたびに変える
     pub seed: Option<u32>,
-    /// このPC以外からデータを登録・削除するときに必要なトークン。`None`なら、このPCからだけ許可する
+    /// データを登録・削除するときに必要なトークン。`None`なら、このPCからだけトークンなしで許可する
     pub write_token: Option<String>,
 }
 
@@ -267,6 +268,18 @@ fn no_collection(name: Option<&str>) -> Response {
     (StatusCode::NOT_FOUND, Json(json!({ "error": message }))).into_response()
 }
 
+/// 文書が多すぎて地図を計算しないときの応答。
+fn too_many_documents(documents: usize) -> Option<Response> {
+    (documents > overview::MAX_DOCUMENTS).then(|| {
+        let message = format!(
+            "文書が{}件あるため、地図を作れません。地図にできるのは{}件までです。",
+            thousands(documents),
+            thousands(overview::MAX_DOCUMENTS)
+        );
+        (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({ "error": message }))).into_response()
+    })
+}
+
 /// コーパス全体の地図の応答。座標は小数点以下2桁に丸める。
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -306,11 +319,19 @@ async fn map_api(State(app): State<Arc<App>>, Query(query): Query<MapQuery>) -> 
         let message = format!("layoutはPMDS、SGD、TFDPのいずれかにしてください: {name}");
         return (StatusCode::BAD_REQUEST, Json(json!({ "error": message }))).into_response();
     };
+    // 多すぎると分かっているデータは、メモリに読み込まずに断る
+    let summary = app.collections.summary(query.collection.as_deref().unwrap_or(crate::collection::DEFAULT));
+    if let Some(response) = summary.and_then(|summary| too_many_documents(summary.documents)) {
+        return response;
+    }
     let collection = match app.collection_async(query.collection.as_deref()).await {
         Ok(Some(collection)) => collection,
         Ok(None) => return no_collection(query.collection.as_deref()),
         Err(message) => return load_failed(message),
     };
+    if let Some(response) = too_many_documents(collection.dataset.texts.len()) {
+        return response;
+    }
     let shared = collection.clone();
     let work = move || {
         let dataset = &shared.dataset;
@@ -543,4 +564,23 @@ fn color(category: usize) -> String {
     let x = (category as u32).wrapping_mul(2_654_435_761);
     let channel = |shift: u32| 64 + ((x >> shift) & 0x7f);
     format!("#{:02X}{:02X}{:02X}", channel(0), channel(8), channel(16))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `.dockerignore`にないファイルは、Dockerのイメージを作るときに埋め込まれない(ビルドは成功する)。
+    #[test]
+    fn 画面のファイルをdockerのビルドにも渡す() {
+        let allowed = include_str!("../../.dockerignore");
+        let files: Vec<_> = Assets::iter().filter(|file| !file.starts_with("vendor/")).collect();
+        for file in ["index.html", "map.html", "map.js", "quality-metrics.js"] {
+            assert!(files.iter().any(|f| f == file), "{file}が埋め込まれていない");
+        }
+        for file in files.iter().map(|file| file.as_ref()).chain(["vendor"]) {
+            let line = format!("!client/{file}");
+            assert!(allowed.lines().any(|l| l.trim() == line), ".dockerignoreに{line}がない");
+        }
+    }
 }

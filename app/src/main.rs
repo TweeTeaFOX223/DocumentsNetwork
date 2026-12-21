@@ -23,10 +23,11 @@ struct Args {
     #[arg(long, global = true)]
     data: Option<PathBuf>,
     /// APIで登録したデータを保存するフォルダ。省略時は、--dataのフォルダと同じ場所の0_collections
+    /// (0_collectionsの中のデータを--dataに指定したときは、その0_collections)
     #[arg(long, value_name = "DIR")]
     store: Option<PathBuf>,
-    /// このPC以外からAPIでデータを登録・削除するときに必要なトークン。
-    /// 指定しなければ、このPCからだけ登録・削除できる
+    /// APIでデータを登録・削除するときに必要なトークン。指定すると、このPCからでも必要になる。
+    /// 指定しないか空なら、このPCからだけ、トークンなしで登録・削除できる
     #[arg(long, value_name = "TOKEN", env = "DOCUMENTS_NETWORK_WRITE_TOKEN", hide_env_values = true)]
     write_token: Option<String>,
     /// 同時にメモリに置く、APIで登録したデータの数(--dataのデータは数えない)。
@@ -59,7 +60,7 @@ struct Args {
 #[derive(Subcommand)]
 enum Action {
     /// サーバーを起動せずに、データを読み込んで検証する。
-    /// 終了コードは、問題がなければ0、エラーがあれば1、--strictで警告があれば2
+    /// 終了コードは、問題がなければ0、エラー(引数の誤りを含む)があれば1、--strictで警告があれば2
     Check {
         /// 警告も失敗として扱う(終了コード2)
         #[arg(long)]
@@ -92,7 +93,14 @@ fn parse_origin(value: &str) -> Result<HeaderValue, String> {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let mut args = Args::parse();
+    let mut args = match Args::try_parse() {
+        Ok(args) => args,
+        Err(error) => {
+            let _ = error.print();
+            // 引数の誤りは、clapの既定では2になり、checkコマンドの--strictの警告と区別できない
+            return if error.use_stderr() { ExitCode::FAILURE } else { ExitCode::SUCCESS };
+        }
+    };
     if let Some(Action::Check { strict, report }) = args.command.take() {
         let directory = args.data.unwrap_or_else(default_data_directory);
         return check(&directory, strict, report.as_deref());
@@ -146,10 +154,10 @@ async fn run(args: Args) -> Result<(), String> {
             app.collections.max_loaded()
         );
     }
-    if args.write_token.is_some() {
-        println!("このPC以外からも、トークンを付ければAPIでデータを登録・削除できます。");
+    app.write_token = args.write_token.filter(|token| !token.trim().is_empty());
+    if app.write_token.is_some() {
+        println!("APIでのデータの登録・削除には、このPCからでもトークンが必要です。");
     }
-    app.write_token = args.write_token;
 
     let url = format!("http://localhost:{}/", args.port);
     println!("起動しました。次のURLを開いてください: {url}");
@@ -201,8 +209,18 @@ fn check(directory: &Path, strict: bool, report: Option<&Path>) -> ExitCode {
 
 /// `--data`のフォルダ(ファイルなら、それを置いたフォルダ)と同じ場所の`0_collections`。
 fn default_store(data: &Path) -> PathBuf {
-    let folder = if data.is_file() { data.parent().unwrap_or(Path::new("")) } else { data };
-    folder.parent().unwrap_or(Path::new("")).join("0_collections")
+    store_beside(if data.is_file() { data.parent().unwrap_or(Path::new("")) } else { data })
+}
+
+fn store_beside(folder: &Path) -> PathBuf {
+    const STORE: &str = "0_collections";
+    let parent = match folder.file_name() {
+        Some(_) => folder.parent().unwrap_or(Path::new("")).to_owned(),
+        // 「.」「..」や空のパスでは、parent()が1つ上のフォルダにならない
+        None => folder.join(".."),
+    };
+    // 登録したデータを--dataに指定した場合は、保存先の中に別の保存先を作らない
+    if parent.ends_with(STORE) { parent } else { parent.join(STORE) }
 }
 
 fn default_data_directory() -> PathBuf {
@@ -250,3 +268,23 @@ fn wait_if_double_clicked() {
 
 #[cfg(not(windows))]
 fn wait_if_double_clicked() {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 保存先は検索対象のフォルダの隣になる() {
+        for (folder, store) in [
+            ("0_data", "0_collections"),
+            ("../0_data", "../0_collections"),
+            ("/data", "/0_collections"),
+            (".", "./../0_collections"),
+            ("..", "../../0_collections"),
+            ("", "../0_collections"),
+            ("0_collections/news", "0_collections"),
+        ] {
+            assert_eq!(store_beside(Path::new(folder)), Path::new(store), "{folder}");
+        }
+    }
+}
