@@ -1,0 +1,146 @@
+// 検索対象のデータの概要
+import { find } from "./dom.js";
+import { setGenerationStatus } from "./generation.js";
+import { currentCollection } from "./store.js";
+
+/* 読み込んだデータの概要と、検証の警告を表示する */
+export async function renderDatasetInfo()
+{
+    const details = find("#dataset-info", HTMLDetailsElement);
+    const query = currentCollection ? `?collection=${encodeURIComponent(currentCollection)}` : "";
+    find("#map-link", HTMLAnchorElement).href = `./map.html${query}`;
+    details.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape") return;
+        details.open = false;
+        details.querySelector("summary").focus();
+    });
+    let report;
+    try {
+        const response = await fetch(`./api/dataset${query}`);
+        if (!response.ok) {
+            const body = await response.json().catch(() => ({}));
+            setGenerationStatus(body.error || "検索対象のデータを読み込めません。", true);
+            if (currentCollection) {
+                // 削除されたコレクションのURLを開いたときも、別のデータに切り替えられるようにする
+                document.querySelector("#dataset-summary").textContent = "データ（見つかりません）";
+                details.hidden = false;
+                renderCollectionSelect();
+            }
+            return;
+        }
+        report = await response.json();
+    } catch {
+        return;
+    }
+    renderCollectionSelect();
+    const number = (n) => n.toLocaleString("ja-JP");
+    const count = report.warnings.length;
+    const summary = document.querySelector("#dataset-summary");
+    summary.textContent = currentCollection
+        ? `データ ${currentCollection} ${number(report.documents)}件`
+        : `データ ${number(report.documents)}件`;
+    if (count > 0) {
+        const badge = document.createElement("span");
+        badge.className = "dataset-warning-badge";
+        badge.textContent = `警告${count}`;
+        summary.after(badge);
+    }
+    summary.parentElement.setAttribute("aria-label",
+        `検索対象のデータ：${currentCollection || "default"}、${number(report.documents)}件、警告${count > 0 ? `${count}種類` : "なし"}`);
+
+    let wakachi = "内蔵の解析器で生成";
+    if (!report.generated) {
+        wakachi = report.agreement == null
+            ? "wakachi.txt を使用"
+            : `wakachi.txt を使用（内蔵の解析器との一致率 ${(report.agreement * 100).toFixed(1)}%）`;
+    }
+    const categoryText = report.categories.length === 0
+        ? "なし（地図では名前から推定）"
+        : `${report.categories.length}種類（${report.categories.slice(0, 5).map((c) => `${c.name} ${number(c.documents)}件`).join("、")}${report.categories.length > 5 ? "、ほか" : ""}）`;
+    const facts = [
+        ["形式", report.formatLabel],
+        ["文書数", `${number(report.documents)}件`],
+        ["単語の種類", `${number(report.vocabulary)}語（1文書あたり平均${report.averageWords.toFixed(1)}語）`],
+        ["分かち書き", wakachi],
+        ["分類", categoryText],
+        ["読み込み時間", `${report.seconds.toFixed(2)}秒`],
+    ];
+    document.querySelector("#dataset-facts").replaceChildren(...facts.flatMap(([term, value]) => {
+        const dt = document.createElement("dt");
+        const dd = document.createElement("dd");
+        dt.textContent = term;
+        dd.textContent = value;
+        return [dt, dd];
+    }));
+
+    const warnings = document.querySelector("#dataset-warnings");
+    if (count === 0) {
+        const ok = document.createElement("p");
+        ok.textContent = "警告はありません。";
+        warnings.replaceChildren(ok);
+    } else {
+        warnings.replaceChildren(...report.warnings.map((warning) => {
+            const box = document.createElement("div");
+            box.className = "dataset-warning";
+            const message = document.createElement("div");
+            message.textContent = warning.message;
+            box.append(message);
+            if (warning.examples.length > 0) {
+                const list = document.createElement("ul");
+                list.replaceChildren(...warning.examples.map((example) => {
+                    const item = document.createElement("li");
+                    item.textContent = example;
+                    return item;
+                }));
+                const rest = warning.count - warning.examples.length;
+                if (rest > 0) {
+                    const item = document.createElement("li");
+                    item.textContent = `ほか${number(rest)}${warning.unit}`;
+                    list.append(item);
+                }
+                box.append(list);
+            }
+            return box;
+        }));
+    }
+    details.hidden = false;
+}
+
+/* APIで登録したコレクションがあれば、検索対象を切り替えられるようにする */
+async function renderCollectionSelect()
+{
+    let collections;
+    try {
+        const response = await fetch("./api/v1/collections");
+        if (!response.ok) return;
+        collections = await response.json();
+    } catch {
+        return;
+    }
+    const current = currentCollection || "default";
+    const isMissing = !collections.some((collection) => collection.name === current);
+    if (collections.length < 2 && !isMissing) return;
+    const select = find("#collection-select", HTMLSelectElement);
+    select.replaceChildren(...collections.map((collection) => {
+        const option = document.createElement("option");
+        option.value = collection.name;
+        const label = collection.readOnly ? `${collection.name}（起動時のデータ）` : collection.name;
+        option.textContent = `${label} ${collection.documents.toLocaleString("ja-JP")}件`;
+        option.selected = collection.name === current;
+        return option;
+    }));
+    if (isMissing) {
+        const option = document.createElement("option");
+        option.textContent = `${current}（見つかりません）`;
+        option.disabled = true;
+        option.selected = true;
+        select.prepend(option);
+    }
+    select.addEventListener("change", () => {
+        const url = new URL(location.href);
+        if (select.value === "default") url.searchParams.delete("collection");
+        else url.searchParams.set("collection", select.value);
+        location.href = url.href;
+    });
+    document.querySelector("#collection-row").hidden = false;
+}

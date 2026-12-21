@@ -38,9 +38,9 @@ const MAX_WEIGHT: f64 = 10.0;
 #[derive(rust_embed::Embed)]
 #[folder = "../client"]
 #[include = "index.html"]
-#[include = "quality-metrics.js"]
 #[include = "map.html"]
-#[include = "map.js"]
+#[include = "css/*.css"]
+#[include = "js/*.js"]
 #[include = "vendor/*"]
 struct Assets;
 
@@ -657,12 +657,13 @@ mod tests {
     #[test]
     fn 画面のファイルをdockerのビルドにも渡す() {
         let allowed = include_str!("../../.dockerignore");
-        let files: Vec<_> = Assets::iter().filter(|file| !file.starts_with("vendor/")).collect();
-        for file in ["index.html", "map.html", "map.js", "quality-metrics.js"] {
+        let files: Vec<_> = Assets::iter().collect();
+        for file in ["index.html", "map.html", "css/base.css", "js/main.js", "js/map.js", "vendor/mermaid.min.js"] {
             assert!(files.iter().any(|f| f == file), "{file}が埋め込まれていない");
         }
-        for file in files.iter().map(|file| file.as_ref()).chain(["vendor"]) {
-            let line = format!("!client/{file}");
+        // フォルダの中のファイルは、フォルダごと許可する
+        for name in files.iter().map(|file| file.split('/').next().unwrap()) {
+            let line = format!("!client/{name}");
             assert!(allowed.lines().any(|l| l.trim() == line), ".dockerignoreに{line}がない");
         }
     }

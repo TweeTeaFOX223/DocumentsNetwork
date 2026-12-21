@@ -317,8 +317,8 @@ docker compose up --build
 
 #### 変更を反映する操作
 - `0_data`、`app/src` を変更した場合：アプリを終了し、起動し直す
-- `client/index.html` などの画面を変更した場合：画面は実行ファイルに埋め込まれるため、起動し直す。`app` フォルダで `cargo run -- --data ../0_data`（`--release` なし）を使って起動すると、ブラウザの再読み込みだけで反映される
-- 画面で使うライブラリを更新する場合：`client` フォルダで `npm install`、`npm run vendor` を実行する（Node.jsが必要）
+- `client` の画面（HTML、`css`、`js`）を変更した場合：画面は実行ファイルに埋め込まれるため、起動し直す。`app` フォルダで `cargo run -- --data ../0_data`（`--release` なし）を使って起動すると、ブラウザの再読み込みだけで反映される
+- 画面で使うライブラリを更新する場合：`client` フォルダで `npm install`、`npm run vendor` を実行する（Node.jsが必要）。使うファイルを `client/vendor` にコピーする
 
 <br>  
   
@@ -619,8 +619,31 @@ Dockerを使う場合は、`docker-compose.yaml` の `volumes` に `- ./<モデ�
 | `app/src/layout.rs`    | 可視化手法（`SE` / `MDS` / `CE` / `KK`）、論文外の重なりの除去         |
 | `app/src/overview.rs`  | コーパス全体の地図（おまけ）。グラフの作成、配置、評価                 |
 | `app/src/topics.rs`    | 地図の話題の自動分けと名前付け                                         |
+| `client/index.html`、`client/map.html` | 検索結果の画面と、コーパス全体の地図の画面             |
+| `client/js`            | 画面のJavaScript（ESモジュール）。`main.js` が検索結果の画面、`map.js` が地図の入口。複数のモジュールで使う状態は `store.js` にまとめる |
+| `client/css`           | 画面のCSS。色は `base.css` の変数で指定する                            |
+| `client/vendor`        | 画面で使うライブラリ（Mermaid、JSZip）とフォント（Lato）。MermaidとJSZipは、使うときに読み込む |
+| `client/tests`         | 画面の操作テスト（Playwright）と、評価の計算のテスト                   |
 | `package.ps1`          | 配布用zipの作成                                                        |
 | `app/tests/golden`     | 元のC言語版から作成した正解データ。`cargo test --release` で比較する（`SE` を除く） |
+
+### テスト
+サーバーと計算のテストは、`app` フォルダで実行します。
+```
+cargo test --release
+```
+
+画面のテストには、Node.jsが必要です。`client` フォルダで実行します。画面にビルドの工程はなく、Node.jsは型検査、テスト、ライブラリの更新だけに使います。
+```
+npm ci
+npx playwright install --only-shell chromium
+npm run check
+npm test
+```
+- `npm run check`：TypeScriptで、JavaScriptの型を検査します。APIの応答などの型は `client/js/types.d.ts` にあります。
+- `npm test`：アプリをポート3970で起動し、ブラウザで画面を操作して確かめます。登録したデータは `client/test-results` に保存するため、`0_collections` には影響しません。
+
+GitHub Actionsでも、これらのテストを実行します。
 
 ### C言語版から修正した計算
 論文の定義と照合し、次の計算を修正しています。修正前の計算は `c-compatible` ブランチに残しています。

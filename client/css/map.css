@@ -1,0 +1,319 @@
+/* コーパス全体の地図 */
+.map-notice {
+    margin: 12px 16px 0 16px;
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--accent-dark);
+    border-radius: 6px;
+    background: var(--surface);
+    font-size: 14px;
+    line-height: 1.6;
+}
+.map-body {
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+    padding: 12px 16px 24px 16px;
+}
+.panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+}
+.panel + .panel {
+    margin-top: 12px;
+}
+.panel h2 {
+    margin: 0 0 10px 0;
+    font-size: 15px;
+    font-weight: 700;
+}
+.option-list {
+    display: grid;
+    gap: 8px;
+}
+.option-list label {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 2px 8px;
+    align-items: start;
+    cursor: pointer;
+    font-size: 14px;
+}
+.option-list input {
+    margin-top: 4px;
+}
+.option-note {
+    grid-column: 2;
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.5;
+}
+.badge {
+    display: inline-block;
+    margin-left: 4px;
+    padding: 0 6px;
+    border-radius: 4px;
+    background: var(--selected);
+    font-size: 12px;
+    font-weight: 700;
+}
+.check-label {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-top: 10px;
+    font-size: 14px;
+    cursor: pointer;
+}
+#query-text {
+    width: 100%;
+    min-height: 96px;
+    resize: vertical;
+    padding: 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    font: inherit;
+    font-size: 14px;
+    line-height: 1.6;
+}
+.search-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin-top: 8px;
+    font-size: 14px;
+}
+.search-row select {
+    padding: 4px 6px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    font: inherit;
+}
+.status {
+    min-height: 1.6em;
+    margin-top: 8px;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--text);
+}
+.status.is-error {
+    color: var(--error);
+}
+.color-modes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    margin-bottom: 8px;
+    font-size: 13px;
+}
+.color-modes label {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    cursor: pointer;
+}
+.legend {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.legend button {
+    display: grid;
+    grid-template-columns: 14px 1fr auto;
+    gap: 8px;
+    align-items: center;
+    width: 100%;
+    min-height: 32px;
+    padding: 4px 8px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+}
+.legend button:hover {
+    background: var(--hover);
+}
+.legend button[aria-pressed="true"] {
+    border-color: var(--text-strong);
+    background: var(--hover);
+    font-weight: 700;
+}
+.legend-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+}
+.legend-count {
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+.metrics-panel {
+    margin-top: 12px;
+}
+.metrics-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+.metrics-table th,
+.metrics-table td {
+    padding: 6px 4px;
+    border-bottom: 1px solid var(--border);
+    text-align: right;
+}
+.metrics-table th:first-child,
+.metrics-table td:first-child {
+    text-align: left;
+}
+.metrics-table tr.is-current td {
+    font-weight: 700;
+}
+.small-note {
+    margin: 8px 0 0 0;
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.6;
+}
+.map-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 8px;
+}
+#view-zoom {
+    min-width: 56px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+.map-frame {
+    position: relative;
+    height: max(420px, calc(100vh - 230px));
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    background: var(--surface);
+    overflow: hidden;
+}
+#map-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+    touch-action: none;
+}
+#map-canvas:focus-visible {
+    outline: 3px solid var(--primary);
+    outline-offset: -3px;
+}
+#map-canvas.is-dragging {
+    cursor: grabbing;
+}
+.map-loading {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.82);
+    font-size: 15px;
+}
+.map-tooltip {
+    position: absolute;
+    max-width: 320px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: var(--text-strong);
+    color: var(--surface);
+    font-size: 12px;
+    line-height: 1.5;
+    pointer-events: none;
+}
+.map-caption {
+    margin-top: 6px;
+    color: var(--text-muted);
+    font-size: 12px;
+}
+.detail-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+    margin-top: 12px;
+}
+.detail-grid .panel + .panel {
+    margin-top: 0;
+}
+#document-detail .doc-name {
+    font-weight: 700;
+    word-break: break-all;
+}
+#document-detail .doc-meta {
+    margin: 4px 0 8px 0;
+    color: var(--text-muted);
+    font-size: 13px;
+}
+#document-detail .doc-text {
+    max-height: 320px;
+    overflow: auto;
+    font-size: 14px;
+    line-height: 1.8;
+    white-space: pre-wrap;
+}
+#result-list {
+    max-height: 380px;
+    margin: 0;
+    padding: 0;
+    overflow: auto;
+    list-style: none;
+}
+#result-list button {
+    display: grid;
+    grid-template-columns: 3.2em minmax(0, 1fr) auto;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 8px;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    background: transparent;
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+}
+#result-list button:hover,
+#result-list button[aria-current="true"] {
+    background: var(--hover);
+}
+#result-list .rank,
+#result-list .similarity {
+    font-variant-numeric: tabular-nums;
+}
+#result-list .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.empty {
+    color: var(--text-muted);
+    font-size: 13px;
+}
+@media (max-width: 900px) {
+    .map-body {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .detail-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .map-frame {
+        height: min(70vh, calc(100vw - 32px));
+    }
+}

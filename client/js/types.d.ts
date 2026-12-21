@@ -1,0 +1,137 @@
+// 型検査(npm run check)だけで使う型。ブラウザには配信しない
+
+// 選択子が文字列だと要素の種類が決まらないため、HTMLの要素として扱う。
+// 入力欄などの種類が必要なときは、dom.js の find を使う
+declare global {
+    interface ParentNode {
+        querySelector<E extends Element = HTMLElement>(selectors: string): E | null;
+        querySelectorAll<E extends Element = HTMLElement>(selectors: string): NodeListOf<E>;
+    }
+}
+
+/** 似ている理由になった単語と、類似度に占める割合 */
+export interface Contribution { word: string; share: number }
+
+/** /api/graph の応答のノード */
+export interface GraphNode {
+    id: number;
+    category: number;
+    keyword: string;
+    rank: number;
+    querySimilarity: number;
+    contributions: Contribution[];
+    fileName: string;
+    title: string;
+    cx: number;
+    cy: number;
+    r: number;
+}
+
+/** /api/graph の応答のエッジ */
+export interface GraphEdge {
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+    similarity: number;
+    sourceId: number;
+    targetId: number;
+}
+
+export interface GraphResponse {
+    nodes: GraphNode[];
+    edges: GraphEdge[];
+    queryWords: Contribution[];
+    seed: number;
+}
+
+/** 表示中のグラフの文書 */
+export interface GraphDocument {
+    id: number;
+    name: string;
+    keyword: string;
+    color: string;
+    isQuery: boolean;
+    rank: number;
+    querySimilarity: number;
+    contributions: Contribution[];
+    plain: string;
+    /** 本文の検索で比べるための、表記をそろえた本文 */
+    searchable: string;
+    /** 説明語に色を付けたHTML。本文はエスケープ済み */
+    text: string;
+}
+
+/** documentId は検索対象の文書だけにあり、データ内の順番(1始まり)を表す */
+export interface Query { name: string; text: string; documentId?: number }
+
+export interface Category { keyword: string; total: number; color: string }
+
+export interface NetworkOption {
+    visual: string;
+    graph: string;
+    search: string;
+    removeOverlaps: boolean;
+    ranking: string;
+    weights: Record<string, number>;
+    excludeDocument: number | null;
+}
+
+/** サーバーに送る内容 */
+export interface GraphRequest {
+    name: string;
+    normalText: string;
+    wakachiText: string;
+    networkType: string;
+    graphType: string;
+    searchNum: string;
+    removeOverlaps: boolean;
+    collection?: string;
+    ranking?: string;
+    weights?: Record<string, number>;
+    excludeDocument?: number;
+}
+
+export interface LogRecord {
+    timestamp: string;
+    request: GraphRequest;
+    response: { ok: boolean; status: number; statusText: string; contentType: string; body: any } | null;
+    error: { message: string; at: string } | null;
+    generation?: Record<string, any>;
+}
+
+export interface PanZoom {
+    fit(): void;
+    zoomBy(factor: number): void;
+    reveal(nodeId: number): void;
+}
+
+/** 複数のモジュールで使う状態 */
+export interface Store {
+    documents: GraphDocument[];
+    graphEdges: GraphEdge[];
+    categories: Category[];
+    nodeStacks: Map<number, number[]>;
+    networkOption: NetworkOption | null;
+
+    selectedNodeId: number | null;
+    highlightedKeyword: string | null;
+    searchText: string;
+
+    categorySaturationPercent: number;
+    isKeywordLabelVisible: boolean;
+    isVerticallyStretched: boolean;
+    graphDisplayMode: "side" | "full";
+    isDocRatioChangedByUser: boolean;
+    panZoom: PanZoom | null;
+    viewCoordsState: { tx: number; ty: number; scale: number };
+    selectDocTab: (name: "results" | "text" | "neighbors") => void;
+
+    generatedQuery: Query | null;
+    queryTrail: Query[];
+    queryWords: Contribution[];
+    wordWeights: Map<string, number>;
+    queryFileLoading: Promise<void>;
+    isGenerating: boolean;
+    isRestoringConditions: boolean;
+}

@@ -1,0 +1,207 @@
+/* 2つの画面で共通の色、文字、ボタン */
+@font-face {
+    font-family: Lato;
+    src: url("../vendor/lato/lato-latin-400-normal.woff2") format("woff2");
+    font-weight: 400;
+    font-display: swap;
+}
+@font-face {
+    font-family: Lato;
+    src: url("../vendor/lato/lato-latin-700-normal.woff2") format("woff2");
+    font-weight: 700;
+    font-display: swap;
+}
+:root {
+    --surface: #ffffff;
+    --surface-sub: #f8fafc;
+    --page: #f4f7fa;
+    --hover: #eef3f8;
+    --selected: #dfe8f1;
+    --text-strong: #1f2d3d;
+    --text: #243546;
+    --text-sub: #435564;
+    --text-muted: #556576;
+    --border: #cfdceb;
+    --border-strong: #b9c6d3;
+    --border-input: #8a9aab;
+    --accent: #1b64be;
+    --accent-dark: #1b4f91;
+    --primary: #2185d0;
+    --primary-hover: #1678c2;
+    --primary-active: #1a69a4;
+    --danger: #db2828;
+    --danger-hover: #d01919;
+    --success: #2f6f44;
+    --error: #b42318;
+    --warning: #b7791f;
+    --warning-surface: #fdf6e7;
+    --warning-text: #4a3a12;
+    --splitter: #93a6b7;
+    --splitter-active: #5f86ab;
+    --edge: #90a4ae;
+    --edge-3: #718998;
+    --edge-4: #546b7a;
+    --edge-active: #33475b;
+    --shadow: 0 8px 24px rgba(20, 32, 45, 0.2);
+}
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+html {
+    font-size: 14px;
+    text-size-adjust: 100%;
+}
+body {
+    min-width: 320px;
+    min-height: 100vh;
+    margin: 0;
+    overflow-x: hidden;
+    background: var(--page);
+    color: var(--text-strong);
+    font-family: Lato, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+    line-height: 1.4285em;
+}
+h1,
+h2,
+h3,
+h4 {
+    margin: 0 0 1rem 0;
+    font-weight: 700;
+    line-height: 1.28571em;
+}
+p {
+    margin: 0 0 1em 0;
+    line-height: 1.4285em;
+}
+p:last-child {
+    margin-bottom: 0;
+}
+a {
+    color: var(--accent);
+    text-decoration: none;
+}
+a:hover {
+    text-decoration: underline;
+}
+button,
+input,
+select,
+textarea {
+    margin: 0;
+    font-family: inherit;
+    font-size: 100%;
+    line-height: 1.15;
+}
+code,
+pre {
+    font-family: monospace, monospace;
+    font-size: 1em;
+}
+[hidden] {
+    display: none !important;
+}
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+body ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+}
+body ::-webkit-scrollbar-track {
+    background: rgba(0, 0, 0, 0.1);
+}
+body ::-webkit-scrollbar-thumb {
+    border-radius: 5px;
+    background: rgba(0, 0, 0, 0.25);
+}
+body ::-webkit-scrollbar-thumb:hover {
+    background: rgba(0, 0, 0, 0.4);
+}
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+.button {
+    display: inline-block;
+    padding: 11px 21px;
+    border: none;
+    border-radius: 4px;
+    background: #e0e1e2;
+    color: #505152;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1;
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
+    user-select: none;
+}
+.button:hover {
+    background: #cacbcd;
+    color: #333333;
+    text-decoration: none;
+}
+.button:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+.button.is-basic {
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--border);
+    color: var(--text-muted);
+    font-weight: 400;
+}
+.button.is-basic:hover {
+    box-shadow: inset 0 0 0 1px var(--border-input);
+    color: var(--text);
+}
+.button.is-primary {
+    background: var(--primary);
+    color: #ffffff;
+}
+.button.is-primary:hover {
+    background: var(--primary-hover);
+}
+.button.is-primary:active {
+    background: var(--primary-active);
+}
+.button.is-danger {
+    background: var(--danger);
+    color: #ffffff;
+}
+.button.is-danger:hover {
+    background: var(--danger-hover);
+}
+.button.is-small {
+    padding: 9px 18px;
+    font-size: 12px;
+}
+.button.is-icon {
+    padding: 11px;
+}
+.app-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+}
+.app-title {
+    margin: 0;
+    font-size: 18px;
+}
+.app-links {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}

@@ -1,0 +1,185 @@
+import { changeGraphResponse, expect, generate, openWithGraph, sampleText, test, topResults, waitForGraph } from "./helpers.js";
+
+const weightOf = (page, word) => page.locator("#word-weight-list li")
+    .filter({ has: page.getByText(word, { exact: true }) }).locator("select");
+
+test("文章からグラフを生成し、既定の条件だけを送る", async ({ page }) => {
+    const request = await openWithGraph(page);
+    expect(Object.keys(request).sort()).toEqual(
+        ["graphType", "name", "networkType", "normalText", "removeOverlaps", "searchNum", "wakachiText"]);
+    expect(request).toMatchObject({ networkType: "KK", graphType: "KNN", searchNum: "100", removeOverlaps: false });
+    await expect(page.locator("#box-network circle")).toHaveCount(100);
+    await expect(page.locator("#doc-panel-results .neighbor-item")).toHaveCount(99);
+    await expect(page.locator("#box-category .legend-item").first()).toBeVisible();
+    await expect(page.locator("#box-network .keyword-label").first()).toBeVisible();
+    await expect(page.locator("#box-document-detail .keyword-highlight").first()).toBeVisible();
+    expect(new URL(page.url()).hash).toContain("visual=KK&graph=KNN&num=100&text=");
+});
+
+test("文章が空なら生成せず、理由を表示する", async ({ page }) => {
+    await page.goto("/");
+    await page.click("#generate-button");
+    await expect(page.locator("#generation-status")).toHaveText("文章を入力するか、ファイルを読み込んでください。");
+    await expect(page.locator("#query-text")).toBeFocused();
+});
+
+test("配置方法などの設定を変えると、送る内容と表示に反映する", async ({ page }) => {
+    await openWithGraph(page);
+    await page.check('input[name="visual"][value="MDS"]');
+    await page.check('input[name="graph"][value="MKNN"]');
+    await page.check('input[name="num-k"][value="50"]');
+    await page.check("#remove-overlaps");
+    const request = await generate(page);
+    expect(request).toMatchObject({ networkType: "MDS", graphType: "MKNN", searchNum: "50", removeOverlaps: true });
+    await expect(page.locator("#box-network circle")).toHaveCount(50);
+    await expect(page.locator("#generation-status")).toContainText("「重なり除去」");
+    await expect(page.locator("#box-quality")).toContainText("配置後にノードの重なりを取り除いています");
+});
+
+test("検索方法をBM25にすると順位が変わり、評価に注意書きを出す", async ({ page }) => {
+    await openWithGraph(page);
+    const before = await topResults(page);
+    await page.selectOption("#ranking", "BM25");
+    expect((await generate(page)).ranking).toBe("BM25");
+    expect(await topResults(page)).not.toEqual(before);
+    await expect(page.locator("#box-quality")).toContainText("論文外の検索条件（BM25）");
+    // テストではモデルを指定していないため、意味検索は選べない
+    await expect(page.locator('#ranking option[value="HYBRID"]')).toBeDisabled();
+    await expect(page.locator("#ranking-note")).toContainText("--embedding");
+});
+
+test("単語の重みを変え、URLと「戻る」「進む」で同じ条件に戻せる", async ({ page, context }) => {
+    await openWithGraph(page);
+    await page.click("#word-weights summary");
+    await weightOf(page, "バッテリー").selectOption("0");
+    await weightOf(page, "カメラ").selectOption("3");
+    await expect(page.locator("#word-weights-count")).toHaveText("（2語を変更）");
+    const request = await generate(page, () => page.click("text=この重みで生成"));
+    expect(request.weights).toEqual({ "バッテリー": 0, "カメラ": 3 });
+    await expect(page.locator("#box-category")).not.toContainText("バッテリー");
+
+    const other = await context.newPage();
+    await other.goto(page.url());
+    await waitForGraph(other);
+    expect(await topResults(other)).toEqual(await topResults(page));
+    await other.close();
+
+    await generate(page, () => page.goBack());
+    await expect(weightOf(page, "バッテリー")).toHaveValue("1");
+    await generate(page, () => page.goForward());
+    await expect(weightOf(page, "バッテリー")).toHaveValue("0");
+    await page.click("#reset-word-weights");
+    await expect(weightOf(page, "バッテリー")).toHaveValue("1");
+    await expect(page.locator("#word-weights-count")).toBeEmpty();
+});
+
+test("似た文書をたどり、前の文書に戻れる", async ({ page, context }) => {
+    await openWithGraph(page);
+    const follow = async () => {
+        await page.locator("#doc-panel-results .neighbor-item").first().click();
+        return generate(page, () => page.click("text=この文書に似た文書を探す"));
+    };
+    const first = await follow();
+    expect(first.excludeDocument).toBeGreaterThan(0);
+    expect(await topResults(page, 99)).not.toContain(first.name.slice(2));
+    await follow();
+    const trail = page.locator("#query-trail button");
+    await expect(trail).toHaveText(["入力した文章", first.name.slice(2)]);
+
+    const results = await topResults(page);
+    expect(page.url()).toMatch(/&doc=\d+$/);
+    await generate(page, () => page.reload());
+    await expect(trail).toHaveCount(2);
+    const other = await context.newPage();
+    await other.goto(page.url());
+    await waitForGraph(other);
+    expect(await topResults(other)).toEqual(results);
+    await other.close();
+
+    await generate(page, () => trail.first().click());
+    await expect(page.locator("#query-text")).toHaveValue(sampleText);
+    await expect(page.locator("#query-trail")).toBeHidden();
+    await generate(page, () => page.goBack());
+    await expect(trail).toHaveCount(2);
+
+    // 文章を書き換えたら、たどった文書と単語の重みは消える
+    await page.locator("#query-text").press("End");
+    await page.locator("#query-text").pressSequentially("あ");
+    await expect(page.locator("#query-trail")).toBeHidden();
+    await expect(page.locator("#word-weights")).toBeHidden();
+    expect(await generate(page)).not.toHaveProperty("excludeDocument");
+});
+
+test("URLの文書の番号がなければ、理由を表示する", async ({ page }) => {
+    await page.goto("/#doc=99999");
+    await expect(page.locator("#generation-status")).toHaveText("URLで指定された文書（99999番）が見つかりません。");
+});
+
+test("長い文章はURLに入れず、再読み込みでは元に戻す", async ({ page }) => {
+    const text = sampleText.repeat(25);
+    await openWithGraph(page, text);
+    await expect(page.locator("#generation-status")).toContainText("URLに残したのは設定だけです");
+    expect(page.url()).not.toContain("text=");
+    await generate(page, () => page.reload());
+    await expect(page.locator("#query-text")).toHaveValue(text);
+});
+
+test("サンプルとファイルを読み込める", async ({ page }) => {
+    await page.goto("/");
+    await page.click('[data-sample="クルマ"]');
+    await expect(page.locator("#query-source")).toContainText("サンプル_クルマ");
+    await page.setInputFiles("#query-file", { name: "question.txt", mimeType: "text/plain", buffer: Buffer.from("犬が\r\n公園で走る") });
+    await expect(page.locator("#query-source")).toContainText("question.txt");
+    // 編集していなければ、改行をそろえる前の文章を送る
+    expect(await generate(page)).toMatchObject({ name: "1 question.txt", normalText: "犬が\r\n公園で走る" });
+    await page.setInputFiles("#query-file", { name: "image.png", mimeType: "image/png", buffer: Buffer.from("x") });
+    await expect(page.locator("#generation-status")).toHaveText("CSVファイルまたはテキストファイルを選択してください。");
+});
+
+test("サーバーのエラーと接続の失敗を表示し、前のグラフを消す", async ({ page }) => {
+    await openWithGraph(page);
+    await page.route("**/api/graph", (route) => route.fulfill({ status: 400, json: { error: "テスト用のエラー" } }));
+    await page.click("#generate-button");
+    await expect(page.locator("#generation-status")).toHaveText("グラフを生成できませんでした。テスト用のエラー");
+    await expect(page.locator("#box-network circle")).toHaveCount(0);
+    await page.route("**/api/wakachi", (route) => route.abort());
+    await page.click("#generate-button");
+    await expect(page.locator("#generation-status")).toContainText("サーバーに接続できません");
+    await expect(page.locator("#generate-button")).toBeEnabled();
+});
+
+test("文書の名前、本文、説明語に含まれるHTMLを実行しない", async ({ page }) => {
+    const html = '<img src="x" onerror="window.injected = true">';
+    await changeGraphResponse(page, (body) => {
+        for (const node of body.nodes) {
+            node.title = `${html} ${node.title}`;
+            node.fileName = `${html}${node.fileName}`;
+            node.keyword = html;
+        }
+        body.queryWords[0].word = html;
+    });
+    await openWithGraph(page, `${html} ${sampleText}`);
+    await page.locator("#doc-panel-results .neighbor-item").first().click();
+    await expect(page.locator("#doc-panel-text .doc-text")).toContainText("onerror");
+    await page.click("#tab-log");
+    await expect(page.locator('img[src="x"]')).toHaveCount(0);
+    expect(await page.evaluate(() => "injected" in window)).toBe(false);
+});
+
+test("登録したデータに検索対象を切り替えられる", async ({ page, request }) => {
+    const name = "ui-test";
+    const documents = Array.from({ length: 12 }, (_, i) => ({ name: `動物${i}.txt`, text: `犬と猫が公園で遊ぶ話 その${i} ${"走る".repeat(i)}` }));
+    expect((await request.put(`/api/v1/collections/${name}`, { data: { documents } })).ok()).toBe(true);
+    try {
+        await page.goto("/");
+        await page.click("#dataset-info summary");
+        await expect(page.locator("#dataset-facts")).toContainText("7,368件");
+        await page.selectOption("#collection-select", name);
+        await expect(page.locator("#dataset-summary")).toHaveText(`データ ${name} 12件`);
+        await page.fill("#query-text", "犬が公園で走る");
+        expect((await generate(page)).collection).toBe(name);
+        await expect(page.locator("#map-link")).toHaveAttribute("href", `./map.html?collection=${name}`);
+    } finally {
+        await request.delete(`/api/v1/collections/${name}`);
+    }
+});

@@ -5,372 +5,15 @@
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>コーパス全体の地図（おまけ） - 類似貢献度に基づく文書検索結果の可視化分析ツール</title>
         <link rel="icon" href="data:,">
-        <link rel="stylesheet" type="text/css" href="./vendor/fomantic-ui-css/semantic.min.css">
-        <style>
-            body {
-                background: #f4f7fa;
-                color: #1f2d3d;
-            }
-            .sr-only {
-                position: absolute;
-                width: 1px;
-                height: 1px;
-                overflow: hidden;
-                clip-path: inset(50%);
-                white-space: nowrap;
-            }
-            .app-header {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                justify-content: space-between;
-                gap: 8px 16px;
-                padding: 8px 16px;
-                background: #ffffff;
-                border-bottom: 1px solid #cfdceb;
-            }
-            .app-title {
-                margin: 0;
-                font-size: 18px;
-                font-weight: 700;
-            }
-            .app-links .ui.button {
-                margin: 0;
-            }
-            .map-notice {
-                margin: 12px 16px 0 16px;
-                padding: 10px 14px;
-                border: 1px solid #cfdceb;
-                border-left: 4px solid #4a6a8a;
-                border-radius: 6px;
-                background: #ffffff;
-                font-size: 14px;
-                line-height: 1.6;
-            }
-            .map-body {
-                display: grid;
-                grid-template-columns: 300px minmax(0, 1fr);
-                gap: 16px;
-                align-items: start;
-                padding: 12px 16px 24px 16px;
-            }
-            .panel {
-                background: #ffffff;
-                border: 1px solid #cfdceb;
-                border-radius: 8px;
-                padding: 14px 16px;
-            }
-            .panel + .panel {
-                margin-top: 12px;
-            }
-            .panel h2 {
-                margin: 0 0 10px 0;
-                font-size: 15px;
-                font-weight: 700;
-            }
-            .option-list {
-                display: grid;
-                gap: 8px;
-            }
-            .option-list label {
-                display: grid;
-                grid-template-columns: auto 1fr;
-                gap: 2px 8px;
-                align-items: start;
-                cursor: pointer;
-                font-size: 14px;
-            }
-            .option-list input {
-                margin-top: 4px;
-            }
-            .option-note {
-                grid-column: 2;
-                color: #4b5b6b;
-                font-size: 12px;
-                line-height: 1.5;
-            }
-            .badge {
-                display: inline-block;
-                margin-left: 4px;
-                padding: 0 6px;
-                border-radius: 4px;
-                background: #e6edf5;
-                font-size: 12px;
-                font-weight: 700;
-            }
-            .check-label {
-                display: flex;
-                gap: 8px;
-                align-items: center;
-                margin-top: 10px;
-                font-size: 14px;
-                cursor: pointer;
-            }
-            #query-text {
-                width: 100%;
-                min-height: 96px;
-                resize: vertical;
-                padding: 8px;
-                border: 1px solid #b8c6d6;
-                border-radius: 6px;
-                font: inherit;
-                font-size: 14px;
-                line-height: 1.6;
-            }
-            .search-row {
-                display: flex;
-                flex-wrap: wrap;
-                gap: 8px;
-                align-items: center;
-                margin-top: 8px;
-                font-size: 14px;
-            }
-            .search-row select {
-                padding: 4px 6px;
-                border: 1px solid #b8c6d6;
-                border-radius: 6px;
-                font: inherit;
-            }
-            .search-row .ui.button {
-                margin: 0;
-            }
-            .status {
-                min-height: 1.6em;
-                margin-top: 8px;
-                font-size: 13px;
-                line-height: 1.6;
-                color: #2f4a63;
-            }
-            .status.is-error {
-                color: #b42318;
-            }
-            .color-modes {
-                display: flex;
-                flex-wrap: wrap;
-                gap: 4px 14px;
-                margin-bottom: 8px;
-                font-size: 13px;
-            }
-            .color-modes label {
-                display: flex;
-                gap: 6px;
-                align-items: center;
-                cursor: pointer;
-            }
-            .legend {
-                display: grid;
-                gap: 4px;
-                margin: 0;
-                padding: 0;
-                list-style: none;
-            }
-            .legend button {
-                display: grid;
-                grid-template-columns: 14px 1fr auto;
-                gap: 8px;
-                align-items: center;
-                width: 100%;
-                min-height: 32px;
-                padding: 4px 8px;
-                border: 1px solid transparent;
-                border-radius: 6px;
-                background: transparent;
-                font: inherit;
-                font-size: 13px;
-                text-align: left;
-                cursor: pointer;
-            }
-            .legend button:hover {
-                background: #eef3f8;
-            }
-            .legend button[aria-pressed="true"] {
-                border-color: #1f2d3d;
-                background: #eef3f8;
-                font-weight: 700;
-            }
-            .legend-dot {
-                width: 12px;
-                height: 12px;
-                border-radius: 50%;
-            }
-            .legend-count {
-                color: #4b5b6b;
-                font-variant-numeric: tabular-nums;
-            }
-            .metrics-panel {
-                margin-top: 12px;
-            }
-            .metrics-table {
-                width: 100%;
-                border-collapse: collapse;
-                font-size: 13px;
-                font-variant-numeric: tabular-nums;
-            }
-            .metrics-table th,
-            .metrics-table td {
-                padding: 6px 4px;
-                border-bottom: 1px solid #e1e8f0;
-                text-align: right;
-            }
-            .metrics-table th:first-child,
-            .metrics-table td:first-child {
-                text-align: left;
-            }
-            .metrics-table tr.is-current td {
-                font-weight: 700;
-            }
-            .small-note {
-                margin: 8px 0 0 0;
-                color: #4b5b6b;
-                font-size: 12px;
-                line-height: 1.6;
-            }
-            .map-toolbar {
-                display: flex;
-                flex-wrap: wrap;
-                gap: 8px;
-                align-items: center;
-                margin-bottom: 8px;
-            }
-            .map-toolbar .ui.button {
-                margin: 0;
-            }
-            #view-zoom {
-                min-width: 56px;
-                text-align: center;
-                font-variant-numeric: tabular-nums;
-            }
-            .map-frame {
-                position: relative;
-                height: max(420px, calc(100vh - 230px));
-                border: 1px solid #b8c6d6;
-                border-radius: 8px;
-                background: #ffffff;
-                overflow: hidden;
-            }
-            #map-canvas {
-                display: block;
-                width: 100%;
-                height: 100%;
-                cursor: grab;
-                touch-action: none;
-            }
-            #map-canvas:focus-visible {
-                outline: 3px solid #2185d0;
-                outline-offset: -3px;
-            }
-            #map-canvas.is-dragging {
-                cursor: grabbing;
-            }
-            .map-loading {
-                position: absolute;
-                inset: 0;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                background: rgba(255, 255, 255, 0.82);
-                font-size: 15px;
-            }
-            .map-loading[hidden] {
-                display: none;
-            }
-            .map-tooltip {
-                position: absolute;
-                max-width: 320px;
-                padding: 6px 8px;
-                border-radius: 6px;
-                background: #1f2d3d;
-                color: #ffffff;
-                font-size: 12px;
-                line-height: 1.5;
-                pointer-events: none;
-            }
-            .map-caption {
-                margin-top: 6px;
-                color: #4b5b6b;
-                font-size: 12px;
-            }
-            .detail-grid {
-                display: grid;
-                grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-                gap: 12px;
-                margin-top: 12px;
-            }
-            .detail-grid .panel + .panel {
-                margin-top: 0;
-            }
-            #document-detail .doc-name {
-                font-weight: 700;
-                word-break: break-all;
-            }
-            #document-detail .doc-meta {
-                margin: 4px 0 8px 0;
-                color: #4b5b6b;
-                font-size: 13px;
-            }
-            #document-detail .doc-text {
-                max-height: 320px;
-                overflow: auto;
-                font-size: 14px;
-                line-height: 1.8;
-                white-space: pre-wrap;
-            }
-            #result-list {
-                max-height: 380px;
-                margin: 0;
-                padding: 0;
-                overflow: auto;
-                list-style: none;
-            }
-            #result-list button {
-                display: grid;
-                grid-template-columns: 3.2em minmax(0, 1fr) auto;
-                gap: 8px;
-                width: 100%;
-                padding: 6px 8px;
-                border: 0;
-                border-bottom: 1px solid #e1e8f0;
-                background: transparent;
-                font: inherit;
-                font-size: 13px;
-                text-align: left;
-                cursor: pointer;
-            }
-            #result-list button:hover,
-            #result-list button[aria-current="true"] {
-                background: #eef3f8;
-            }
-            #result-list .rank,
-            #result-list .similarity {
-                font-variant-numeric: tabular-nums;
-            }
-            #result-list .name {
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
-            .empty {
-                color: #4b5b6b;
-                font-size: 13px;
-            }
-            @media (max-width: 900px) {
-                .map-body {
-                    grid-template-columns: minmax(0, 1fr);
-                }
-                .detail-grid {
-                    grid-template-columns: minmax(0, 1fr);
-                }
-                .map-frame {
-                    height: min(70vh, calc(100vw - 32px));
-                }
-            }
-        </style>
+        <link rel="stylesheet" href="./css/base.css">
+        <link rel="stylesheet" href="./css/map.css">
+        <script type="module" src="./js/map.js"></script>
     </head>
     <body>
         <header class="app-header">
             <h1 class="app-title">コーパス全体の地図（おまけ）</h1>
             <div class="app-links">
-                <a id="back-to-search" class="ui basic button" href="./">検索結果の可視化に戻る</a>
+                <a id="back-to-search" class="button is-basic" href="./">検索結果の可視化に戻る</a>
             </div>
         </header>
         <p class="map-notice">
@@ -402,8 +45,8 @@
                             <option value="500">500</option>
                             <option value="1000">1000</option>
                         </select>
-                        <button id="search-button" class="ui primary button" type="button">検索</button>
-                        <button id="clear-search" class="ui button" type="button">解除</button>
+                        <button id="search-button" class="button is-primary" type="button">検索</button>
+                        <button id="clear-search" class="button" type="button">解除</button>
                     </div>
                     <div id="search-status" class="status" role="status"></div>
                 </section>
@@ -420,10 +63,10 @@
             </div>
             <div>
                 <div class="map-toolbar">
-                    <button id="zoom-out" class="ui icon button" type="button" aria-label="縮小">－</button>
+                    <button id="zoom-out" class="button is-icon" type="button" aria-label="縮小">－</button>
                     <span id="view-zoom" aria-live="polite">100%</span>
-                    <button id="zoom-in" class="ui icon button" type="button" aria-label="拡大">＋</button>
-                    <button id="reset-view" class="ui button" type="button">全体表示</button>
+                    <button id="zoom-in" class="button is-icon" type="button" aria-label="拡大">＋</button>
+                    <button id="reset-view" class="button" type="button">全体表示</button>
                 </div>
                 <div class="map-frame">
                     <canvas id="map-canvas" tabindex="0" role="img" aria-label="コーパス全体の地図"></canvas>
@@ -459,6 +102,5 @@
                 </section>
             </div>
         </main>
-        <script src="./map.js"></script>
     </body>
 </html>

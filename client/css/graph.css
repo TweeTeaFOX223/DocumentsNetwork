@@ -1,0 +1,421 @@
+/* ネットワーク図、凡例、操作欄 */
+.network-svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+.network-svg:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: -3px;
+}
+.container-network:empty,
+#box-document-detail:empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.container-network:empty::before,
+#box-document-detail:empty::before {
+    padding: 16px;
+    color: var(--text-muted);
+    font-size: 15px;
+    line-height: 1.7;
+    text-align: center;
+}
+.container-network:empty::before {
+    content: "文章を入力して「グラフを生成」を押すと、ここに似ている文書のネットワーク図が表示されます。";
+    max-width: 26em;
+}
+.container-network {
+    height: var(--graph-area-height, 70vh);
+    border: 2px solid var(--border-input);
+    border-radius: 8px;
+    background: var(--surface);
+    overflow: hidden;
+    position: relative;
+}
+.graph-workspace {
+    position: relative;
+}
+.graph-workspace.is-locked .container-color-control {
+    opacity: 0.45;
+}
+/* すぐに終わる生成ではちらつかないように、少し待ってから表示する */
+.graph-workspace.is-loading::after {
+    content: "グラフを生成しています…";
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.8);
+    border-radius: 8px;
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--text);
+    animation: loading-appear 1ms 250ms both;
+}
+@keyframes loading-appear {
+    from { visibility: hidden; }
+    to { visibility: visible; }
+}
+.pane-title {
+    margin: 0 0 8px 0;
+    font-size: 16px;
+    color: var(--text);
+}
+.network-layout.mode-side .pane-title {
+    display: none;
+}
+.view-buttons {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.view-buttons .button {
+    min-height: 34px;
+    margin: 0;
+    padding: 0 12px;
+}
+.view-zoom {
+    min-width: 3.4em;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+.network-layout {
+    margin: 0 auto;
+}
+.network-layout.mode-side {
+    display: grid;
+    grid-template-columns: var(--network-pane-width, 65%) 14px minmax(260px, 1fr);
+    gap: 0;
+    align-items: stretch;
+}
+#box-network-splitter {
+    display: none;
+}
+.network-layout.mode-side #box-network-splitter {
+    display: block;
+    cursor: col-resize;
+    background: var(--splitter);
+    border: 1px solid var(--border-input);
+    border-radius: 6px;
+    margin: 0 4px;
+    height: 100%;
+    min-height: 0;
+    user-select: none;
+    touch-action: none;
+    z-index: 5;
+    position: relative;
+}
+.network-layout.mode-side #box-network-splitter.is-dragging {
+    background: var(--splitter-active);
+}
+.network-layout.mode-side #box-description-pane {
+    border: 2px solid var(--border);
+    border-radius: 8px;
+    padding: 8px;
+    background: var(--surface);
+    height: var(--graph-area-height, 70vh);
+    overflow: hidden;
+}
+.network-layout.mode-side #box-document-detail {
+    height: 100%;
+    overflow: hidden;
+}
+.network-layout.mode-full {
+    display: block;
+}
+.network-layout.mode-full #box-description-pane {
+    margin-top: 12px;
+    border: none;
+    padding: 0;
+    min-height: 0;
+}
+#box-network-height-splitter {
+    height: 10px;
+    margin: 8px auto 0 auto;
+    cursor: row-resize;
+    background: var(--splitter);
+    border: 1px solid var(--border-input);
+    border-radius: 6px;
+    user-select: none;
+    touch-action: none;
+}
+#box-network-height-splitter.is-dragging,
+.network-layout.mode-side #template-doc-splitter.is-dragging {
+    background: var(--splitter-active);
+}
+.graph-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    margin-bottom: 8px;
+    padding: 7px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+}
+.graph-search {
+    display: flex;
+    flex: 1 1 220px;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    max-width: 360px;
+    font-size: 13px;
+}
+.graph-search input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 34px;
+    padding: 4px 8px;
+    border: 1px solid var(--border-input);
+    border-radius: 6px;
+    font: inherit;
+}
+.graph-search-count {
+    flex: 0 0 auto;
+    min-width: 2.6em;
+    font-variant-numeric: tabular-nums;
+}
+.view-settings {
+    position: relative;
+    margin-left: auto;
+}
+.view-settings summary {
+    display: flex;
+    align-items: center;
+    min-height: 34px;
+    list-style: none;
+}
+.view-settings summary::after {
+    content: "";
+    margin-left: 8px;
+    border: 4px solid transparent;
+    border-top-color: currentColor;
+    border-bottom-width: 0;
+}
+.view-settings-panel {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 30;
+    width: 300px;
+    max-width: calc(100vw - 48px);
+    padding: 12px 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+}
+.view-settings-panel .option-group:first-child {
+    margin-top: 0;
+}
+.saturation-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.saturation-row input {
+    flex: 1 1 auto;
+    min-width: 0;
+    accent-color: var(--accent);
+}
+.circle {
+    cursor: pointer;
+}
+.circle:hover {
+    stroke-width: 3;
+}
+/* 類似度の低い順に1から4。太さは拡大率によらず一定にする */
+.network-viewport line {
+    vector-effect: non-scaling-stroke;
+}
+.network-viewport line.edge-level-1 {
+    stroke-width: 0.7px;
+    stroke-opacity: 0.4;
+}
+.network-viewport line.edge-level-2 {
+    stroke-width: 0.9px;
+    stroke-opacity: 0.65;
+}
+.network-viewport line.edge-level-3 {
+    stroke: var(--edge-3);
+    stroke-width: 1.2px;
+    stroke-opacity: 0.75;
+}
+.network-viewport line.edge-level-4 {
+    stroke: var(--edge-4);
+    stroke-width: 1.6px;
+    stroke-opacity: 0.85;
+}
+.keyword-label {
+    pointer-events: none;
+}
+.keyword-label rect {
+    fill: var(--surface);
+    fill-opacity: 0.92;
+    stroke: var(--category-color);
+    stroke-width: 1.5px;
+}
+.keyword-label text {
+    fill: var(--text-strong);
+    font-size: 13px;
+    font-weight: 700;
+    text-anchor: middle;
+    dominant-baseline: central;
+}
+.stack-badge {
+    cursor: pointer;
+}
+.stack-badge rect {
+    fill: var(--text);
+    stroke: var(--surface);
+    stroke-width: 1px;
+}
+.stack-badge text {
+    fill: var(--surface);
+    font-size: 10px;
+    font-weight: 700;
+    text-anchor: middle;
+    dominant-baseline: central;
+}
+.network-overlay .is-dim {
+    opacity: 0.2;
+}
+.graph-note {
+    position: absolute;
+    left: 8px;
+    bottom: 3px;
+    margin: 0;
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--text-muted);
+    pointer-events: none;
+}
+.graph-tooltip,
+.stack-popover {
+    position: absolute;
+    z-index: 10;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--surface);
+    box-shadow: 0 4px 16px rgba(20, 32, 45, 0.22);
+    color: var(--text);
+    font-size: 12px;
+}
+.graph-tooltip {
+    width: max-content;
+    max-width: min(280px, calc(100% - 16px));
+    padding: 6px 9px;
+    line-height: 1.5;
+    pointer-events: none;
+}
+.graph-tooltip-title {
+    font-weight: 700;
+}
+.stack-popover {
+    width: min(300px, calc(100% - 16px));
+    max-height: min(260px, calc(100% - 16px));
+    overflow-y: auto;
+}
+.network-viewport.has-highlight .circle:not(.is-active) {
+    opacity: 0.18;
+}
+.network-viewport.has-highlight line:not(.is-active) {
+    stroke: var(--edge);
+    stroke-opacity: 0.18;
+}
+.network-viewport.has-highlight line.is-active {
+    stroke: var(--edge-active);
+    stroke-opacity: 0.9;
+}
+.network-viewport .circle.is-selected {
+    stroke-width: 3;
+    transform: scale(1.7);
+    transform-box: fill-box;
+    transform-origin: center;
+}
+.legend-list {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+.legend-item,
+.legend-more {
+    min-height: 32px;
+    padding: 4px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+.legend-item:hover,
+.legend-more:hover {
+    background: var(--hover);
+}
+.legend-item[aria-pressed="true"] {
+    border-color: var(--text);
+    background: var(--selected);
+    font-weight: 700;
+}
+.legend-dot {
+    flex: 0 0 auto;
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    margin-right: 6px;
+    border: 1px solid var(--text);
+    border-radius: 50%;
+    background: var(--category-color);
+    vertical-align: -1px;
+}
+.stack-popover .doc-list-title {
+    padding: 6px 8px 0 8px;
+}
+.legend-item:focus-visible,
+.legend-more:focus-visible,
+.neighbor-item:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+.network-svg {
+    cursor: grab;
+}
+.network-svg.is-panning {
+    cursor: grabbing;
+}
+#box-category {
+    margin: 0 auto;
+}
+@media (max-width: 1000px) {
+    .network-layout.mode-side {
+        display: block;
+    }
+    .network-layout.mode-side #box-network-splitter {
+        display: none;
+    }
+    .network-layout.mode-side #box-description-pane {
+        margin-top: 8px;
+    }
+    .graph-toolbar {
+        position: relative;
+    }
+    .view-settings {
+        position: static;
+        margin-left: 0;
+    }
+    .view-settings-panel {
+        right: auto;
+        left: 8px;
+    }
+}

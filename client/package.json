@@ -3,14 +3,21 @@
   "version": "1.0.0",
   "description": "This application is a network for browsing documents.",
   "scripts": {
-    "vendor": "node vendor.mjs"
+    "vendor": "node vendor.mjs",
+    "check": "tsc",
+    "test": "playwright test"
   },
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "fomantic-ui-css": "^2.9.4",
-    "jquery": "^3.6.3",
+    "@fontsource/lato": "^5.3.1",
     "jszip": "^3.10.1",
     "mermaid": "^11.12.3"
+  },
+  "type": "module",
+  "private": true,
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "typescript": "^7.1.2"
   }
 }

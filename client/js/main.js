@@ -1,0 +1,43 @@
+// 検索結果の画面の初期設定
+import { renderRankings, restoreConditionsFromUrl } from "./conditions.js";
+import { boxFormId } from "./constants.js";
+import { renderDatasetInfo } from "./dataset.js";
+import { bindTabs } from "./dom.js";
+import { runAllCombinationsExperiment } from "./experiment.js";
+import { handleFormSubmit } from "./generation.js";
+import { bindArchitectureGuideModal } from "./guide.js";
+import { applyGraphDisplayMode, fitGraphHeight, setGraphWorkspaceLocked, setupGraphSplitters } from "./layout.js";
+import { setupLogPanel } from "./log.js";
+import { closeStackPopover } from "./overlay.js";
+import { setupQueryForm } from "./query.js";
+import { store } from "./store.js";
+import { generateColorControl } from "./toolbar.js";
+
+setupQueryForm();
+document.querySelector(boxFormId).addEventListener("submit", handleFormSubmit);
+document.querySelector("#run-all-combinations").addEventListener("click", runAllCombinationsExperiment);
+bindTabs([...document.querySelectorAll(".tab-list .tab-button")]);
+applyGraphDisplayMode("side");
+generateColorControl();
+setGraphWorkspaceLocked(true);
+setupGraphSplitters();
+bindArchitectureGuideModal();
+renderDatasetInfo();
+setupLogPanel();
+fitGraphHeight();
+window.addEventListener("resize", fitGraphHeight);
+renderRankings();
+// 「戻る」「進む」と、開いているタブに別の検索条件のURLを貼り付けたとき
+window.addEventListener("popstate", () => {
+    if (store.isGenerating) location.reload();
+    else restoreConditionsFromUrl();
+});
+restoreConditionsFromUrl();
+// 表示設定と重なりの一覧は、ほかの場所を押すと閉じる
+document.addEventListener("pointerdown", (event) => {
+    const target = /** @type {Element} */ (event.target);
+    for (const selector of ["#view-settings", "#dataset-info"]) {
+        if (!target.closest(selector)) document.querySelector(selector).removeAttribute("open");
+    }
+    if (!target.closest(".stack-popover")) closeStackPopover();
+});

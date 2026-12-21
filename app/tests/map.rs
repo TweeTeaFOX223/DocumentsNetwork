@@ -136,7 +136,7 @@ async fn 文書が多すぎれば計算せずに断る() {
 
 #[tokio::test]
 async fn 地図の画面を返す() {
-    for path in ["/map.html", "/map.js"] {
+    for path in ["/map.html", "/css/map.css", "/js/map.js"] {
         assert_eq!(get(path).await.0, 200, "{path}");
     }
 }

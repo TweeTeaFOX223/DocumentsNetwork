@@ -1,0 +1,209 @@
+// 通信ログと評価の表示
+import { rankingLabelMap } from "./constants.js";
+import { downloadFile, getNowTokyoFileStamp } from "./dom.js";
+import { formatQualityValue, getQualitySeriesFromLogs, getVisualizationQualityMetrics, renderQualityScatter } from "./quality-metrics.js";
+
+// 通信ログ
+const requestLogs = [];
+
+export function createLogRecord(requestPayload)
+{
+    const record = {
+        timestamp: new Date().toISOString(),
+        request: requestPayload,
+        response: null,
+        error: null
+    };
+    requestLogs.push(record);
+    renderDebugPanel();
+    return record;
+}
+
+export function updateLogResponse(record, response, responseText, responseJson)
+{
+    record.response = {
+        ok: response.ok,
+        status: response.status,
+        statusText: response.statusText,
+        contentType: response.headers.get("Content-Type") || "",
+        body: responseJson ?? responseText
+    };
+    renderDebugPanel();
+}
+
+export function updateLogError(record, errorMessage)
+{
+    record.error = {
+        message: errorMessage,
+        at: new Date().toISOString()
+    };
+    renderDebugPanel();
+}
+
+export function updateLogGeneration(record, generation)
+{
+    record.generation = generation;
+    renderDebugPanel();
+}
+
+function saveLogs(data, filePrefix)
+{
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json;charset=utf-8" });
+    downloadFile(blob, `${filePrefix}-${getNowTokyoFileStamp()}.json`);
+}
+
+function saveLatestLog()
+{
+    if (requestLogs.length === 0) {
+        alert("保存できるログがありません。");
+        return;
+    }
+    saveLogs(requestLogs[requestLogs.length - 1], "network-log-latest");
+}
+
+function saveAllLogs()
+{
+    if (requestLogs.length === 0) {
+        alert("保存できるログがありません。");
+        return;
+    }
+    saveLogs(requestLogs, "network-log-all");
+}
+
+function getCategorySummaryFromResponse(response)
+{
+    if (!response || !response.body || typeof response.body !== "object") return null;
+    if (!Array.isArray(response.body.nodes)) return null;
+
+    const counts = new Map();
+    response.body.nodes.forEach((node) => {
+        const key = (node && typeof node.keyword === "string" && node.keyword.trim() !== "")
+            ? node.keyword.trim()
+            : "(unknown)";
+        counts.set(key, (counts.get(key) || 0) + 1);
+    });
+
+    const names = Array.from(counts.keys()).sort((a, b) => a.localeCompare(b, "ja"));
+    return {
+        categoryCount: names.length,
+        categoryNames: names
+    };
+}
+
+function renderDebugPanel()
+{
+    const boxQuality = document.querySelector("#box-quality");
+    const boxLog = document.querySelector("#box-log");
+
+    const latest = requestLogs.length > 0 ? requestLogs[requestLogs.length - 1] : null;
+    const requestText = latest ? JSON.stringify(latest.request, null, 2) : "(まだありません)";
+    const responseText = latest
+        ? JSON.stringify(latest.response, null, 2)
+        : "(まだありません)";
+    const errorText = latest && latest.error
+        ? JSON.stringify(latest.error, null, 2)
+        : "(エラーなし)";
+    const generationText = latest && latest.generation
+        ? JSON.stringify(latest.generation, null, 2)
+        : "(まだありません)";
+    const categorySummary = getCategorySummaryFromResponse(latest ? latest.response : null);
+    const categorySummaryText = categorySummary
+        ? JSON.stringify(categorySummary, null, 2)
+        : "(まだありません)";
+    const latestMetrics = latest ? getVisualizationQualityMetrics(latest.response) : null;
+    const overlapRemovedNote = latest?.request?.removeOverlaps
+        ? `<div class="quality-panel-note is-warning">このグラフは、配置後にノードの重なりを取り除いています（論文外の処理）。on はほぼ0になるため、配置方法どうしの比較には、取り除かない結果を使ってください。</div>`
+        : "";
+    const rankingNote = latest?.request?.ranking || latest?.request?.weights
+        ? `<div class="quality-panel-note is-warning">このグラフは、論文外の検索条件（${latest.request.ranking ? rankingLabelMap[latest.request.ranking] : "単語の重みの変更"}）で選んだ文書を使っています。論文の方法の結果と比べるときは注意してください。</div>`
+        : "";
+    const qualitySeries = getQualitySeriesFromLogs(requestLogs);
+    const qualityPanelHtml = latestMetrics
+        ? `
+            <div class="quality-panel">
+                <div class="quality-panel-header">可視化の品質の評価（定量評価）</div>
+                <div class="quality-panel-note">
+                    論文に基づき、評価項目1はエッジ長の変動係数（cv）、評価項目2はノード重なりペア数（on）で算出しています。
+                </div>
+                ${overlapRemovedNote}
+                ${rankingNote}
+                <div class="quality-section">
+                    <div class="quality-section-title">生成中のグラフの定量評価</div>
+                    <div class="quality-section-note">現在表示している 1 件のグラフについて、cv と on を算出しています。</div>
+                    <div class="quality-metric-grid">
+                        <div class="quality-metric-card">
+                            <div class="quality-metric-label">評価項目1</div>
+                            <div class="quality-metric-value">${latestMetrics.cv.toFixed(2)}</div>
+                            <div class="quality-metric-sub">エッジ長の変動係数 cv</div>
+                            <div class="quality-metric-sub">小さいほど、辺の長さのばらつきが小さい配置です。</div>
+                        </div>
+                        <div class="quality-metric-card">
+                            <div class="quality-metric-label">評価項目2</div>
+                            <div class="quality-metric-value">${latestMetrics.overlapPairs}</div>
+                            <div class="quality-metric-sub">重なりペア数 on</div>
+                            <div class="quality-metric-sub">小さいほど、ノード同士の重なりが少ない配置です。</div>
+                        </div>
+                        <div class="quality-metric-card">
+                            <div class="quality-metric-label">平均エッジ長</div>
+                            <div class="quality-metric-value">${latestMetrics.meanEdgeLength.toFixed(2)}</div>
+                            <div class="quality-metric-sub">ピクセル単位</div>
+                            <div class="quality-metric-sub">描画されている辺の長さの平均値です。</div>
+                        </div>
+                        <div class="quality-metric-card">
+                            <div class="quality-metric-label">対象サイズ</div>
+                            <div class="quality-metric-value">${latestMetrics.nodeCount} / ${latestMetrics.edgeCount}</div>
+                            <div class="quality-metric-sub">ノード数 / エッジ数</div>
+                            <div class="quality-metric-sub">今回の評価対象に含まれるノード数とエッジ数です。</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="quality-section">
+                    <div class="quality-section-title">参考指標（論文外）</div>
+                    <div class="quality-section-note">論文の評価項目ではありません。大規模なグラフの配置でよく使われる指標で、cv と on とは別の観点から配置を確かめるために表示しています。</div>
+                    <div class="quality-metric-grid">
+                        <div class="quality-metric-card">
+                            <div class="quality-metric-label">ストレス</div>
+                            <div class="quality-metric-value">${formatQualityValue(latestMetrics.stress, 3)}</div>
+                            <div class="quality-metric-sub">0に近いほど、グラフ上の距離（たどるエッジの本数）を配置上の距離で保っています。</div>
+                        </div>
+                        <div class="quality-metric-card">
+                            <div class="quality-metric-label">近傍の保存率</div>
+                            <div class="quality-metric-value">${formatQualityValue(latestMetrics.neighborhood, 3)}</div>
+                            <div class="quality-metric-sub">1に近いほど、エッジで結ばれたノードが配置上でも近くにあります。</div>
+                        </div>
+                        <div class="quality-metric-card">
+                            <div class="quality-metric-label">エッジの交差数</div>
+                            <div class="quality-metric-value">${latestMetrics.crossings}</div>
+                            <div class="quality-metric-sub">少ないほど、エッジをたどりやすい配置です。</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="quality-section">
+                    <div class="quality-section-title">蓄積されたグラフの比較散布図</div>
+                    <div class="quality-section-note">過去に生成した複数のグラフを比較します。配置方法ごとに点を色分けしています。</div>
+                    ${renderQualityScatter(qualitySeries)}
+                </div>
+            </div>
+        `
+        : `
+            <div class="quality-panel">
+                <div class="quality-panel-header">可視化の品質の評価（定量評価）</div>
+                <div class="quality-empty">グラフ生成後に、エッジ長の変動係数（cv）と重なりペア数（on）を表示します。</div>
+            </div>
+        `;
+
+    boxQuality.innerHTML = qualityPanelHtml;
+    boxLog.querySelector("#save-all-logs").textContent = `すべてのログを保存 (${requestLogs.length})`;
+    boxLog.querySelector("#debug-request").textContent = requestText;
+    boxLog.querySelector("#debug-response").textContent = responseText;
+    boxLog.querySelector("#debug-generation").textContent = generationText;
+    boxLog.querySelector("#debug-category-summary").textContent = categorySummaryText;
+    boxLog.querySelector("#debug-error").textContent = errorText;
+}
+
+export function setupLogPanel()
+{
+    document.querySelector("#save-latest-log").addEventListener("click", saveLatestLog);
+    document.querySelector("#save-all-logs").addEventListener("click", saveAllLogs);
+    renderDebugPanel();
+}

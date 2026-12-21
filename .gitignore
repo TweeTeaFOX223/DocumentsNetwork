@@ -11,6 +11,10 @@ server-cgi-bin/Apache24
 # node_modulesを除外
 client/node_modules
 
+# 画面のテストの結果
+client/test-results
+client/playwright-report
+
 # Rustのビルド成果物
 app/target
 

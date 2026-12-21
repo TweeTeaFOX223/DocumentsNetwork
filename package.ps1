@@ -22,7 +22,6 @@ Copy-Item 0_data, 0_query $package -Recurse
 
 # 実行ファイルに含まれるライブラリと辞書のライセンス
 Copy-Item client/vendor/licenses "$licenses/web" -Recurse
-Copy-Item client/vendor/fomantic-ui-css/themes/default/assets/fonts/LICENSE_*.txt "$licenses/web"
 $used = $metadata.resolve.nodes.id
 $crates = $metadata.packages | Where-Object { $_.source -and $_.id -in $used } | Sort-Object name, version
 foreach ($crate in $crates) {

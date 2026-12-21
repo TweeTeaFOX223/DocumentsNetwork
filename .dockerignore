@@ -3,7 +3,7 @@
 app/target
 !client/index.html
 !client/map.html
-!client/map.js
-!client/quality-metrics.js
+!client/css
+!client/js
 !client/vendor
 !LICENSE

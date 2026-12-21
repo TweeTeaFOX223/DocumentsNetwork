@@ -1,0 +1,226 @@
+/* クエリ文書の入力と設定 */
+.app-body {
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+    padding: 12px 16px 24px 16px;
+}
+#box-form {
+    position: sticky;
+    top: 12px;
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+    padding: 12px 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+}
+#box-form.is-dragover {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(27, 100, 190, 0.3);
+}
+.form-heading {
+    display: block;
+    margin: 0 0 4px 0;
+    padding: 0;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+}
+#query-text {
+    display: block;
+    width: 100%;
+    height: 116px;
+    min-height: 72px;
+    padding: 8px;
+    resize: vertical;
+    border: 1px solid var(--border-input);
+    border-radius: 6px;
+    font: inherit;
+    line-height: 1.5;
+    color: var(--text-strong);
+}
+.query-source {
+    margin: 4px 0 6px 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    color: var(--text-muted);
+}
+.query-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+    font-size: 13px;
+}
+.sub-button {
+    min-height: 30px;
+    padding: 3px 9px;
+    border: 1px solid var(--border-input);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+.sub-button:hover {
+    background: var(--hover);
+}
+.option-group {
+    margin: 10px 0 0 0;
+    padding: 0;
+    border: none;
+}
+.option-list {
+    display: flex;
+    flex-direction: column;
+}
+.option-list.is-row {
+    flex-direction: row;
+    justify-content: space-between;
+}
+.option-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 26px;
+    font-size: 14px;
+    cursor: pointer;
+}
+.option-item input {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: var(--accent);
+}
+.option-badge {
+    padding: 0 6px;
+    border-radius: 4px;
+    background: var(--selected);
+    font-size: 12px;
+    font-weight: 700;
+}
+.option-item.is-separated {
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px solid var(--border);
+}
+.option-badge.is-extra {
+    background: var(--warning-surface);
+    color: var(--warning-text);
+}
+.option-note {
+    margin: 2px 0 0 0;
+    font-size: 12px;
+    color: var(--text-muted);
+}
+.ranking-select,
+.word-weight-list select {
+    border: 1px solid var(--border-input);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+}
+.ranking-select {
+    width: 100%;
+    min-height: 32px;
+    padding: 3px 6px;
+}
+/* 単語の重み */
+.word-weights {
+    margin: 6px 0 0 0;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 13px;
+}
+.word-weights summary {
+    padding: 5px 8px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.word-weights-body {
+    padding: 0 8px 8px 8px;
+}
+.word-weight-list {
+    max-height: 230px;
+    margin: 6px 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+}
+.word-weight-list li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 8px;
+    align-items: center;
+    min-height: 30px;
+}
+.word-weight-list label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.word-weight-list .is-excluded label {
+    text-decoration: line-through;
+    color: var(--text-muted);
+}
+.word-weight-share {
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+/* たどった文書 */
+.query-trail {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin: 0 0 6px 0;
+    font-size: 12px;
+    color: var(--text-muted);
+}
+.query-trail button {
+    max-width: 150px;
+    min-height: 26px;
+    padding: 1px 7px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+}
+.similar-search-button {
+    margin: 0 0 8px 0;
+}
+.generate-button {
+    width: 100%;
+    margin: 12px 0 0 0;
+    font-size: 15px;
+}
+.generation-status {
+    display: block;
+    margin-top: 8px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--success);
+    overflow-wrap: anywhere;
+}
+.generation-status.is-error {
+    color: var(--error);
+    font-weight: 700;
+}
+@media (max-width: 1000px) {
+    .app-body {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    #box-form {
+        position: static;
+        max-height: none;
+    }
+}
