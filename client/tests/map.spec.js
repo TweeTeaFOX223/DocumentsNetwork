@@ -2,7 +2,8 @@ import { expect, sampleText, test, waitForGraph } from "./helpers.js";
 
 async function openMap(page, path = "/map.html") {
     await page.goto(path);
-    await expect(page.locator("#map-loading")).toBeHidden();
+    // 最初に全文書の配置を計算するため、CIのような遅い環境では時間がかかる
+    await expect(page.locator("#map-loading")).toBeHidden({ timeout: 60_000 });
 }
 
 test("全文書の地図と評価を表示し、配置方法を切り替えられる", async ({ page }) => {

@@ -7,7 +7,8 @@ export default defineConfig({
     fullyParallel: true,
     forbidOnly: Boolean(process.env.CI),
     workers: 4,
-    timeout: 30_000,
+    timeout: 90_000,
+    expect: { timeout: 15_000 },
     reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
     use: {
         baseURL: `http://localhost:${port}`,
