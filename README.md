@@ -10,7 +10,7 @@
   <img width="852" alt="DocumentsNetwork Screenshot" src="https://github.com/user-attachments/assets/90f927b4-236b-4c8e-836f-0d89f81fcbb8">
 </p>  
 <p align="center">
-  <img alt="可視化の品質の評価と、比較散布図の画面" src="0_thesis/app_screen_quality.png">
+  <img alt="可視化の品質の評価、参考指標、比較散布図の画面" src="0_thesis/app_screen_quality.png">
 </p>
 <p align="center">
   <img alt="アプリのシーケンス図" src="0_thesis/app_screen_sequence.png">
@@ -537,7 +537,7 @@ Dockerを使う場合は、`docker-compose.yaml` の `volumes` に `- ./<モデ�
 
 ## 🗺️ コーパス全体の地図（おまけ）
 <p align="center">
-  <img alt="コーパス全体の地図。7,368件の文書をt-FDPで配置し、分類ごとに色分けした画面" src="0_thesis/app_map.png">
+  <img alt="コーパス全体の地図。7,368件の文書をt-FDPで配置し、分類ごとに色分けして話題の名前を重ねた画面" src="0_thesis/app_map.png">
 </p>
 
 検索対象の全文書を1枚の地図に配置する、おまけの機能です。`http://localhost:3000/map.html` を開くか、画面上部の「コーパス全体の地図（おまけ）」を押すと表示されます。
