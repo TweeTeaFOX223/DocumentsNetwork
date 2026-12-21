@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use axum::http::uri::{Authority, Uri};
 use axum::http::HeaderValue;
-use clap::Parser;
+use clap::{Parser, Subcommand};
 use documents_network::dataset::Dataset;
 use documents_network::server::{router, Access, App};
 use documents_network::tokenizer::Tokenizer;
@@ -13,9 +13,11 @@ use documents_network::tokenizer::Tokenizer;
 #[derive(Parser)]
 #[command(version)]
 struct Args {
-    /// 検索対象のデータ(uid.txt / doc.txt / wakachi.txt)を置いたディレクトリ。
-    /// 省略時は、現在のディレクトリ、実行ファイルのある場所の順に0_dataを探す
-    #[arg(long)]
+    #[command(subcommand)]
+    command: Option<Action>,
+    /// 検索対象のデータを置いたフォルダ、または.csvのファイル。
+    /// 省略時は、現在のフォルダ、実行ファイルのある場所の順に0_dataを探す
+    #[arg(long, global = true)]
     data: Option<PathBuf>,
     /// 待ち受けるアドレス。他のPCからも使う場合は0.0.0.0を指定する
     #[arg(long, default_value = "127.0.0.1")]
@@ -37,6 +39,20 @@ struct Args {
     /// (例: https://example.com)。複数ある場合は繰り返し指定する
     #[arg(long, value_name = "ORIGIN", value_parser = parse_origin)]
     allow_origin: Vec<HeaderValue>,
+}
+
+#[derive(Subcommand)]
+enum Action {
+    /// サーバーを起動せずに、データを読み込んで検証する。
+    /// 終了コードは、問題がなければ0、エラーがあれば1、--strictで警告があれば2
+    Check {
+        /// 警告も失敗として扱う(終了コード2)
+        #[arg(long)]
+        strict: bool,
+        /// 検証の結果をJSONで保存するファイル
+        #[arg(long, value_name = "FILE")]
+        report: Option<PathBuf>,
+    },
 }
 
 fn parse_host(value: &str) -> Result<String, String> {
@@ -61,7 +77,12 @@ fn parse_origin(value: &str) -> Result<HeaderValue, String> {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    match run(Args::parse()).await {
+    let mut args = Args::parse();
+    if let Some(Action::Check { strict, report }) = args.command.take() {
+        let directory = args.data.unwrap_or_else(default_data_directory);
+        return check(&directory, strict, report.as_deref());
+    }
+    match run(args).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("エラー: {message}");
@@ -84,10 +105,10 @@ async fn run(args: Args) -> Result<(), String> {
     println!("データを読み込んでいます: {}", directory.display());
     let tokenizer = Tokenizer::new()?;
     let dataset = Dataset::load(&directory, &tokenizer)?;
-    if dataset.generated {
-        println!("wakachi.txtがないため、doc.txtから分かち書きを生成しました。");
+    print!("{}", dataset.report);
+    if !dataset.report.warnings.is_empty() {
+        println!("警告があっても検索はできます。警告の一覧は、画面右上の「データ」からも確認できます。");
     }
-    println!("文書数: {}、単語の種類: {}", dataset.index.len(), dataset.index.vocabulary());
 
     let url = format!("http://localhost:{}/", args.port);
     println!("起動しました。次のURLを開いてください: {url}");
@@ -98,6 +119,42 @@ async fn run(args: Args) -> Result<(), String> {
     let app = Arc::new(App { dataset, tokenizer, seed: args.seed, map: Default::default() });
     let access = Access { hosts: args.allow_host, origins: args.allow_origin };
     axum::serve(listener, router(app, access)).await.map_err(|e| e.to_string())
+}
+
+/// `check`コマンド。結果を表示し、`report`があればJSONでも保存する。
+fn check(directory: &std::path::Path, strict: bool, report: Option<&std::path::Path>) -> ExitCode {
+    println!("データを検証しています: {}", directory.display());
+    let result = Tokenizer::new().and_then(|tokenizer| Dataset::load(directory, &tokenizer));
+    let (code, json) = match &result {
+        Ok(dataset) => {
+            print!("{}", dataset.report);
+            let failed = strict && !dataset.report.warnings.is_empty();
+            println!(
+                "{}",
+                match (dataset.report.warnings.is_empty(), failed) {
+                    (true, _) => "結果: 問題はありません。",
+                    (false, false) => "結果: 警告がありますが、検索はできます。",
+                    (false, true) => "結果: 警告があります(--strictのため失敗として扱います)。",
+                }
+            );
+            let json = serde_json::json!({ "ok": !failed, "error": null, "report": dataset.report });
+            (if failed { 2 } else { 0 }, json)
+        }
+        Err(message) => {
+            eprintln!("エラー: {message}");
+            println!("結果: このデータは読み込めません。");
+            (1, serde_json::json!({ "ok": false, "error": message, "report": null }))
+        }
+    };
+    if let Some(path) = report {
+        let text = serde_json::to_string_pretty(&json).unwrap_or_default();
+        if let Err(e) = std::fs::write(path, text + "\n") {
+            eprintln!("エラー: {}に保存できません: {e}", path.display());
+            return ExitCode::FAILURE;
+        }
+        println!("検証の結果を保存しました: {}", path.display());
+    }
+    ExitCode::from(code)
 }
 
 fn default_data_directory() -> PathBuf {

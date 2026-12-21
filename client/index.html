@@ -49,6 +49,90 @@
             .app-links .ui.button {
                 margin: 0;
             }
+            /* 読み込んだデータの概要と警告 */
+            .dataset-info {
+                position: relative;
+            }
+            .dataset-info summary {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                height: 100%;
+                list-style: none;
+            }
+            .dataset-info summary::-webkit-details-marker {
+                display: none;
+            }
+            .dataset-warning-badge {
+                margin-left: 6px;
+                padding: 1px 6px;
+                border-radius: 9px;
+                background: #fdf6e7;
+                border: 1px solid #b7791f;
+                color: #4a3a12;
+                font-size: 12px;
+                font-weight: 700;
+            }
+            .dataset-panel {
+                position: absolute;
+                top: calc(100% + 6px);
+                right: 0;
+                z-index: 40;
+                box-sizing: border-box;
+                width: 460px;
+                max-width: calc(100vw - 32px);
+                max-height: 70vh;
+                overflow: auto;
+                padding: 12px 14px;
+                border: 1px solid #b9c6d3;
+                border-radius: 8px;
+                background: #ffffff;
+                box-shadow: 0 8px 24px rgba(20, 32, 45, 0.2);
+                color: #1f2d3d;
+                font-size: 13px;
+                line-height: 1.6;
+            }
+            .dataset-facts {
+                display: grid;
+                grid-template-columns: max-content minmax(0, 1fr);
+                gap: 2px 12px;
+                margin: 0 0 8px;
+            }
+            .dataset-facts dt {
+                color: #556576;
+            }
+            .dataset-facts dd {
+                margin: 0;
+                overflow-wrap: anywhere;
+                font-variant-numeric: tabular-nums;
+            }
+            .dataset-warning {
+                margin-top: 8px;
+                padding: 8px 10px;
+                border-left: 4px solid #b7791f;
+                background: #fdf6e7;
+                color: #4a3a12;
+            }
+            .dataset-warning ul {
+                margin: 4px 0 0;
+                padding-left: 18px;
+                overflow-wrap: anywhere;
+            }
+            .dataset-panel-note {
+                margin: 8px 0 0;
+                color: #556576;
+                font-size: 12px;
+            }
+            @media (max-width: 1000px) {
+                .app-links {
+                    flex-wrap: wrap;
+                }
+                /* 狭い画面では「データ」が左端に来るため、左に揃えて開く */
+                .dataset-panel {
+                    left: 0;
+                    right: auto;
+                }
+            }
             .app-body {
                 display: grid;
                 grid-template-columns: 300px minmax(0, 1fr);
@@ -194,6 +278,7 @@
             .tab-button:focus-visible,
             #box-form .generate-button:focus-visible,
             .app-links .ui.button:focus-visible,
+            .dataset-info summary:focus-visible,
             .container-color-control .ui.button:focus-visible,
             .container-color-control input:focus-visible,
             .doc-tab:focus-visible,
@@ -1158,6 +1243,14 @@
         <header class="app-header">
             <h1 class="app-title">類似貢献度に基づく文書検索結果の可視化分析ツール</h1>
             <div class="app-links">
+                <details id="dataset-info" class="dataset-info" hidden>
+                    <summary class="ui basic button"><span id="dataset-summary">データ</span></summary>
+                    <div class="dataset-panel" role="region" aria-labelledby="dataset-summary">
+                        <dl id="dataset-facts" class="dataset-facts"></dl>
+                        <div id="dataset-warnings"></div>
+                        <p class="dataset-panel-note">データの形式と検証の内容は、READMEの「検索対象の文章データを配置」で説明しています。サーバーを起動せずに検証だけ行うには、<code>documents-network check</code> を使います。</p>
+                    </div>
+                </details>
                 <button id="open-architecture-guide" class="ui basic button" type="button">アプリのシーケンス図</button>
                 <a class="ui basic button" href="./map.html">コーパス全体の地図（おまけ）</a>
                 <a class="ui basic button" href="https://github.com/o-zack-0390/DocumentsNetwork" target="_blank" rel="noopener noreferrer">リポジトリ/説明書</a>
@@ -1267,7 +1360,7 @@
                             <li><strong>画面（ブラウザ）</strong>: クエリ文書の入力、設定の選択、ネットワーク図の表示、本文の検索、似ている理由の表示、通信ログの記録、品質の評価を行います。</li>
                             <li><strong>分かち書き（<code>/api/wakachi</code>）</strong>: クエリ文書を前処理し、内蔵の IPADIC 辞書で単語に分けます。</li>
                             <li><strong>グラフ生成（<code>/api/graph</code>）</strong>: 索引で見つけた類似文書から構成グラフを作り、座標を計算して JSON で返します。</li>
-                            <li><strong>索引</strong>: 起動時に <code>0_data</code> の <code>uid.txt</code>、<code>doc.txt</code>、<code>wakachi.txt</code> から作り、メモリ上に保持します。類似文書の検索と、類似貢献度の計算を行います。<code>wakachi.txt</code> がなければ <code>doc.txt</code> から生成します。</li>
+                            <li><strong>索引</strong>: 起動時に <code>0_data</code> のデータ（フォルダ形式、CSV形式、<code>uid.txt</code>・<code>doc.txt</code>・<code>wakachi.txt</code> の3ファイル形式）を読み込んで検証し、索引を作ってメモリ上に保持します。類似文書の検索と、類似貢献度の計算を行います。分かち書きがなければ、内蔵の解析器で本文から生成します。検証の結果は、画面右上の「データ」に表示します。</li>
                             <li><strong>外部アプリ向けのAPI（<code>/api/v1</code>）</strong>: 同じ索引と計算を、ほかのアプリから使うための入口です。この画面では使いません。分かち書きもまとめて行うため、1回の呼び出しで結果が返ります。</li>
                             <li><strong>コーパス全体の地図（<code>/map.html</code>、おまけ）</strong>: 検索対象の全文書を1枚に配置する別の画面です。研究の手法と評価（<code>cv</code>、<code>on</code>）は使いません。地図は最初に開いたときに計算し、サーバーを止めるまで保持します。</li>
                         </ul>
@@ -3710,6 +3803,94 @@ sequenceDiagram
                 architectureMermaidRendered = true;
             }
 
+            /* 読み込んだデータの概要と、検証の警告を表示する */
+            async function renderDatasetInfo()
+            {
+                const details = document.querySelector("#dataset-info");
+                let report;
+                try {
+                    const response = await fetch("./api/dataset");
+                    if (!response.ok) return;
+                    report = await response.json();
+                } catch {
+                    return;
+                }
+                const number = (n) => n.toLocaleString("ja-JP");
+                const count = report.warnings.length;
+                const summary = document.querySelector("#dataset-summary");
+                summary.textContent = `データ ${number(report.documents)}件`;
+                if (count > 0) {
+                    const badge = document.createElement("span");
+                    badge.className = "dataset-warning-badge";
+                    badge.textContent = `警告${count}`;
+                    summary.after(badge);
+                }
+                summary.parentElement.setAttribute("aria-label",
+                    `読み込んだデータ：${number(report.documents)}件、警告${count > 0 ? `${count}種類` : "なし"}`);
+
+                let wakachi = "内蔵の解析器で生成";
+                if (!report.generated) {
+                    wakachi = report.agreement == null
+                        ? "wakachi.txt を使用"
+                        : `wakachi.txt を使用（内蔵の解析器との一致率 ${(report.agreement * 100).toFixed(1)}%）`;
+                }
+                const categories = report.categories.length === 0
+                    ? "なし（地図では名前から推定）"
+                    : `${report.categories.length}種類（${report.categories.slice(0, 5).map((c) => `${c.name} ${number(c.documents)}件`).join("、")}${report.categories.length > 5 ? "、ほか" : ""}）`;
+                const facts = [
+                    ["形式", report.formatLabel],
+                    ["文書数", `${number(report.documents)}件`],
+                    ["単語の種類", `${number(report.vocabulary)}語（1文書あたり平均${report.averageWords.toFixed(1)}語）`],
+                    ["分かち書き", wakachi],
+                    ["分類", categories],
+                    ["読み込み時間", `${report.seconds.toFixed(2)}秒`],
+                ];
+                document.querySelector("#dataset-facts").replaceChildren(...facts.flatMap(([term, value]) => {
+                    const dt = document.createElement("dt");
+                    const dd = document.createElement("dd");
+                    dt.textContent = term;
+                    dd.textContent = value;
+                    return [dt, dd];
+                }));
+
+                const warnings = document.querySelector("#dataset-warnings");
+                if (count === 0) {
+                    const ok = document.createElement("p");
+                    ok.textContent = "警告はありません。";
+                    warnings.replaceChildren(ok);
+                } else {
+                    warnings.replaceChildren(...report.warnings.map((warning) => {
+                        const box = document.createElement("div");
+                        box.className = "dataset-warning";
+                        const message = document.createElement("div");
+                        message.textContent = warning.message;
+                        box.append(message);
+                        if (warning.examples.length > 0) {
+                            const list = document.createElement("ul");
+                            list.replaceChildren(...warning.examples.map((example) => {
+                                const item = document.createElement("li");
+                                item.textContent = example;
+                                return item;
+                            }));
+                            const rest = warning.count - warning.examples.length;
+                            if (rest > 0) {
+                                const item = document.createElement("li");
+                                item.textContent = `ほか${number(rest)}${warning.unit}`;
+                                list.append(item);
+                            }
+                            box.append(list);
+                        }
+                        return box;
+                    }));
+                }
+                details.addEventListener("keydown", (event) => {
+                    if (event.key !== "Escape") return;
+                    details.open = false;
+                    details.querySelector("summary").focus();
+                });
+                details.hidden = false;
+            }
+
             function bindArchitectureGuideModal()
             {
                 const openButton = document.querySelector("#open-architecture-guide");
@@ -3887,12 +4068,14 @@ sequenceDiagram
                 setupLayoutSplitter();
                 setupGraphHeightSplitter();
                 bindArchitectureGuideModal();
+                renderDatasetInfo();
                 renderDebugPanel();
                 fitGraphHeight();
                 window.addEventListener("resize", fitGraphHeight);
                 // 表示設定と重なりの一覧は、ほかの場所を押すと閉じる
                 document.addEventListener("pointerdown", (event) => {
                     if (!event.target.closest("#view-settings")) document.querySelector("#view-settings").open = false;
+                    if (!event.target.closest("#dataset-info")) document.querySelector("#dataset-info").open = false;
                     if (!event.target.closest(".stack-popover")) closeStackPopover();
                 });
             });

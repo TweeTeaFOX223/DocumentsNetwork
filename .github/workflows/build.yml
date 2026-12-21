@@ -21,6 +21,9 @@ jobs:
       - name: テスト
         working-directory: app
         run: cargo test --release --locked
+      - name: 付属のデータを検証
+        working-directory: app
+        run: cargo run --release --locked -- check --data ../0_data
       - name: 配布用zipを作成
         shell: pwsh
         run: ./package.ps1
@@ -50,6 +53,8 @@ jobs:
             | jq --exit-status '.results | length == 10'
           curl --fail --silent --show-error 'http://localhost:3000/api/map?layout=PMDS' \
             | jq --exit-status '(.x | length) == (.names | length) and (.x | length) > 0'
+          curl --fail --silent --show-error http://localhost:3000/api/dataset \
+            | jq --exit-status '.documents > 0 and .format == "lines"'
       - if: failure()
         run: docker compose logs
 

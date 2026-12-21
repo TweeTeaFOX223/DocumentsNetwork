@@ -105,7 +105,7 @@ struct Query {
 /// 似ている文書。
 #[derive(Serialize, ToSchema)]
 struct Document {
-    /// 文書の番号。検索対象の`doc.txt`の行番号(1から始まる)
+    /// 文書の番号。検索対象のデータ内の順番(1から始まる)。3ファイル形式では`doc.txt`の行番号
     id: usize,
     /// 類似度の順位(1から始まる)
     rank: usize,

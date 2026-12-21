@@ -18,7 +18,7 @@ use crate::api::{self, Problem, ProblemCode};
 use crate::dataset::{parse_name, Dataset};
 use crate::graph::{self, Graph, GraphType};
 use crate::layout::{self, LayoutType, Point};
-use crate::overview::{self, MapCache, MapLayout};
+use crate::overview::{self, Labels, MapCache, MapLayout};
 use crate::search::{cosine, Hit, SearchResult};
 use crate::tokenizer::Tokenizer;
 
@@ -169,6 +169,7 @@ pub fn router(app: Arc<App>, access: Access) -> Router {
     Router::new()
         .route("/api/wakachi", post(wakachi))
         .route("/api/graph", post(graph_api))
+        .route("/api/dataset", get(dataset_api))
         .route("/api/map", get(map_api))
         .route("/api/map/documents/{id}", get(map_document))
         .nest("/api/v1", api::router(access.origins))
@@ -281,9 +282,10 @@ async fn map_api(State(app): State<Arc<App>>, Query(query): Query<MapQuery>) -> 
     };
     let shared = app.clone();
     let work = move || {
-        let names = &shared.dataset.names;
-        let corpus = shared.map.corpus(&shared.dataset.index, names);
-        (corpus, shared.map.layout(&shared.dataset.index, names, kind))
+        let dataset = &shared.dataset;
+        let labels = Labels { names: &dataset.names, categories: dataset.categories.as_deref() };
+        let corpus = shared.map.corpus(&dataset.index, labels);
+        (corpus, shared.map.layout(&dataset.index, labels, kind))
     };
     let (corpus, result) = match tokio::task::spawn_blocking(work).await {
         Ok(done) => done,
@@ -318,7 +320,13 @@ async fn map_api(State(app): State<Arc<App>>, Query(query): Query<MapQuery>) -> 
     .into_response()
 }
 
-/// 地図で選んだ文書の本文。`id`は`doc.txt`の行番号(1始まり)で、`/api/v1`と同じ。
+/// 読み込んだデータの概要と、検証の結果(警告)。
+async fn dataset_api(State(app): State<Arc<App>>) -> Json<crate::validation::Report> {
+    Json(app.dataset.report.clone())
+}
+
+/// 地図で選んだ文書の本文。`id`はデータ内の順番(1始まり。3ファイル形式では`doc.txt`の行番号)で、
+/// `/api/v1`と同じ。
 async fn map_document(State(app): State<Arc<App>>, Path(id): Path<usize>) -> Response {
     let dataset = &app.dataset;
     match id.checked_sub(1).filter(|&i| i < dataset.texts.len()) {

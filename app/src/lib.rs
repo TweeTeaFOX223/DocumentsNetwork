@@ -9,3 +9,4 @@ mod rng;
 pub mod search;
 pub mod server;
 pub mod tokenizer;
+pub mod validation;

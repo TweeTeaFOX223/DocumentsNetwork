@@ -23,8 +23,9 @@ pub const WIDTH: f64 = 1600.0;
 pub const HEIGHT: f64 = 900.0;
 /// 重なりの評価に使うノードの半径。地図の全体表示でのノードの大きさ
 pub const RADIUS: f64 = 3.0;
-/// 色分けに使う分類の上限。これを超えるときは分類しない
-const MAX_GROUPS: usize = 20;
+/// 色分けに使う分類の上限。名前から推定した分類がこれを超えるときは分類しない。
+/// データの分類がこれを超えるときは、文書の少ない分類を「その他」にまとめる
+pub const MAX_GROUPS: usize = 20;
 /// 地図はいつも同じ配置にするため、乱数の種を固定する
 const SEED: u32 = 1;
 
@@ -104,6 +105,14 @@ pub struct MapResult {
     raw: Vec<Point>,
 }
 
+/// 色分けに使う、文書の名前と分類。
+#[derive(Clone, Copy)]
+pub struct Labels<'a> {
+    pub names: &'a [String],
+    /// データの分類(なければ空文字列)。`None`なら名前から推定する
+    pub categories: Option<&'a [String]>,
+}
+
 /// 計算結果の保存場所。最初に要求されたときに計算し、以後は同じ結果を返す。
 #[derive(Default)]
 pub struct MapCache {
@@ -113,24 +122,24 @@ pub struct MapCache {
 }
 
 impl MapCache {
-    pub fn corpus(&self, index: &Index, names: &[String]) -> Arc<Corpus> {
+    pub fn corpus(&self, index: &Index, labels: Labels) -> Arc<Corpus> {
         self.corpus
-            .get_or_init(|| Arc::new(Corpus::build(index, names)))
+            .get_or_init(|| Arc::new(Corpus::build(index, labels)))
             .clone()
     }
 
-    pub fn layout(&self, index: &Index, names: &[String], kind: MapLayout) -> Arc<MapResult> {
+    pub fn layout(&self, index: &Index, labels: Labels, kind: MapLayout) -> Arc<MapResult> {
         if let Some(result) = self.layouts[kind.slot()].get() {
             return result.clone();
         }
-        let corpus = self.corpus(index, names);
+        let corpus = self.corpus(index, labels);
         let pivots = self
             .pivots
             .get_or_init(|| Arc::new(Pivots::new(&corpus.graph, PIVOTS)))
             .clone();
         let initial = match kind {
             MapLayout::PivotMds => None,
-            _ => Some(self.layout(index, names, MapLayout::PivotMds)),
+            _ => Some(self.layout(index, labels, MapLayout::PivotMds)),
         };
         self.layouts[kind.slot()]
             .get_or_init(|| {
@@ -159,7 +168,7 @@ impl MapCache {
 }
 
 impl Corpus {
-    pub fn build(index: &Index, names: &[String]) -> Self {
+    pub fn build(index: &Index, labels: Labels) -> Self {
         let start = Instant::now();
         let vectors = index.document_vectors();
         let n = vectors.len();
@@ -206,7 +215,10 @@ impl Corpus {
             graph[i].push(j);
             graph[j].push(i);
         }
-        let (groups, group_names) = groups(names);
+        let (groups, group_names) = match labels.categories {
+            Some(categories) => groups_by_category(categories),
+            None => groups(labels.names),
+        };
         Self {
             graph,
             edges,
@@ -323,28 +335,54 @@ impl Sets {
 /// 1割を超える文書が形式に合わない場合は、すべて同じ分類にする。
 pub fn groups(names: &[String]) -> (Vec<usize>, Vec<String>) {
     let keys: Vec<Option<String>> = names.iter().map(|name| group_key(name)).collect();
+    let keys: Vec<Option<&str>> = keys.iter().map(Option::as_deref).collect();
+    let kinds = count(&keys).len();
+    let unmatched = keys.iter().filter(|key| key.is_none()).count();
+    if kinds < 2 || kinds > MAX_GROUPS || unmatched * 10 > names.len() {
+        return everything(names.len());
+    }
+    assign(&keys, MAX_GROUPS)
+}
+
+/// データの分類(CSVの列やフォルダ名)から色分けの分類を決める。
+///
+/// 文書の多い順に並べ、`MAX_GROUPS`を超える分類と、分類のない文書は「その他」にまとめる。
+pub fn groups_by_category(categories: &[String]) -> (Vec<usize>, Vec<String>) {
+    let keys: Vec<Option<&str>> =
+        categories.iter().map(|c| Some(c.as_str()).filter(|c| !c.is_empty())).collect();
+    let kinds = count(&keys).len();
+    if kinds == 0 {
+        return everything(categories.len());
+    }
+    assign(&keys, if kinds > MAX_GROUPS { MAX_GROUPS - 1 } else { MAX_GROUPS })
+}
+
+fn everything(n: usize) -> (Vec<usize>, Vec<String>) {
+    (vec![0; n], vec!["すべての文書".to_owned()])
+}
+
+fn count<'a>(keys: &[Option<&'a str>]) -> HashMap<&'a str, usize> {
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for key in keys.iter().flatten() {
         *counts.entry(key).or_default() += 1;
     }
-    let unmatched = keys.iter().filter(|key| key.is_none()).count();
-    if counts.len() < 2 || counts.len() > MAX_GROUPS || unmatched * 10 > names.len() {
-        return (vec![0; names.len()], vec!["すべての文書".to_owned()]);
-    }
-    let mut order: Vec<(&str, usize)> = counts.into_iter().collect();
+    counts
+}
+
+/// 文書の多い順に最大`keep`個の分類に番号を振り、残りと分類のない文書を「その他」にする。
+fn assign(keys: &[Option<&str>], keep: usize) -> (Vec<usize>, Vec<String>) {
+    let mut order: Vec<(&str, usize)> = count(keys).into_iter().collect();
     order.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    order.truncate(keep);
     let mut group_names: Vec<String> = order.iter().map(|&(name, _)| name.to_owned()).collect();
-    let position: HashMap<&str, usize> = order
-        .iter()
-        .enumerate()
-        .map(|(i, &(name, _))| (name, i))
-        .collect();
+    let position: HashMap<&str, usize> =
+        order.iter().enumerate().map(|(i, &(name, _))| (name, i)).collect();
     let other = group_names.len();
-    let groups = keys
+    let groups: Vec<usize> = keys
         .iter()
-        .map(|key| key.as_deref().map_or(other, |key| position[key]))
+        .map(|key| key.and_then(|key| position.get(key).copied()).unwrap_or(other))
         .collect();
-    if unmatched > 0 {
+    if groups.contains(&other) {
         group_names.push("その他".to_owned());
     }
     (groups, group_names)
@@ -989,6 +1027,21 @@ mod tests {
     }
 
     #[test]
+    fn データの分類は多い順に並べ上限を超えればその他にまとめる() {
+        let categories: Vec<String> = ["b", "a", "", "b"].map(String::from).into();
+        let (groups, group_names) = groups_by_category(&categories);
+        assert_eq!(group_names, ["b", "a", "その他"]);
+        assert_eq!(groups, [0, 1, 2, 0]);
+
+        let categories: Vec<String> = (0..MAX_GROUPS + 3).map(|i| format!("c{i:02}")).collect();
+        let (groups, group_names) = groups_by_category(&categories);
+        assert_eq!(group_names.len(), MAX_GROUPS);
+        assert_eq!(group_names.last().unwrap(), "その他");
+        assert_eq!(groups.iter().filter(|&&g| g == MAX_GROUPS - 1).count(), 4);
+        assert_eq!(groups_by_category(&[String::new()]).1, ["すべての文書"]);
+    }
+
+    #[test]
     fn 形式に合わない名前が多ければ分類しない() {
         let names: Vec<String> = ["a-1.txt", "b-2.txt", "メモ.txt"].map(String::from).into();
         assert_eq!(groups(&names).1, ["すべての文書"]);
@@ -1010,7 +1063,7 @@ mod tests {
             .collect();
         let index = Index::new(texts.iter().map(String::as_str));
         let names: Vec<String> = (0..texts.len()).map(|i| format!("d-{i}")).collect();
-        let corpus = Corpus::build(&index, &names);
+        let corpus = Corpus::build(&index, Labels { names: &names, categories: None });
         let mut distance = Vec::new();
         hops(&corpus.graph, 0, &mut distance, &mut Vec::new());
         assert!(distance.iter().all(|&d| d != u32::MAX));

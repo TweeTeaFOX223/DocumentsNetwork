@@ -471,6 +471,8 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "clap",
+ "csv",
+ "encoding_rs",
  "lindera",
  "nalgebra",
  "rust-embed",

@@ -69,6 +69,16 @@ async fn 稼働確認ができる() {
 }
 
 #[tokio::test]
+async fn 画面用のapiでデータの検証結果を返す() {
+    let reply = get("/api/dataset").await;
+    assert_eq!(reply.status, StatusCode::OK);
+    for key in ["format", "formatLabel", "documents", "vocabulary", "generated", "categories"] {
+        assert!(reply.body.get(key).is_some(), "{key}: {}", reply.body);
+    }
+    assert!(reply.body["warnings"].is_array());
+}
+
+#[tokio::test]
 async fn 文章だけで検索できる() {
     let reply = post("/api/v1/search", json!({ "text": "犬が走る" })).await;
     assert_eq!(reply.status, 200);
