@@ -23,6 +23,9 @@ const K3: f64 = 1.2;
 /// `HYBRID`で、意味の近さに掛ける重み(BM25には残りを掛ける)。
 /// 0.15〜0.85を試し、短い文章でも長い文章でもBM25とほぼ同じか良くなる値にした
 const SEMANTIC_WEIGHT: f64 = 0.3;
+/// `Options::distinct_keywords`で、検索結果に共通する単語の点数を下げる強さ。
+/// 0なら論文の選び方と同じで、大きいほど偏りが減る。0.5なら、説明語と根拠の文の一致をほぼ保てた
+const DISTINCT_POWER: f64 = 0.5;
 
 /// 順位の計算方法。論文の方法は`TFIDF`。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
@@ -56,6 +59,8 @@ pub struct Options<'a> {
     pub weights: HashMap<String, f64>,
     /// 結果に含めない文書(0始まり)
     pub exclude: Option<usize>,
+    /// 検索結果の多くに共通する単語を、説明語に選ばれにくくする(論文にない追加の処理)
+    pub distinct_keywords: bool,
     /// `Hybrid`で使う、全文書の意味のベクトル
     pub semantic: Option<Semantic<'a>>,
 }
@@ -78,7 +83,7 @@ pub struct Index {
 pub struct Hit {
     /// `None`はクエリ文書自身、`Some(i)`は検索対象の`i`番目の文書。
     pub document: Option<usize>,
-    /// 説明語(類似貢献度が最大の単語)
+    /// 説明語(類似貢献度が最大の単語)。`Options::distinct_keywords`では、2番目以降の単語になることがある
     pub keyword: String,
     /// 説明語ごとに1から振る番号
     pub group: usize,
@@ -250,7 +255,7 @@ impl Index {
                 .collect();
             Scored { document: document.checked_sub(1), similarity, total: similarity, raw }
         });
-        SearchResult { hits: hits(contributions, &word), query_words, vocabulary }
+        SearchResult { hits: hits(contributions, options.distinct_keywords, &word), query_words, vocabulary }
     }
 
     /// クエリ文書の単語の出現回数と、検索対象にない単語。
@@ -408,7 +413,7 @@ impl Index {
             let raw: Vector = weights.iter().zip(&values).map(|(&(term, _), &value)| (term, value)).collect();
             Scored { document, similarity, total: values.iter().sum(), raw }
         });
-        SearchResult { hits: hits(contributions, word), query_words, vocabulary }
+        SearchResult { hits: hits(contributions, options.distinct_keywords, word), query_words, vocabulary }
     }
 }
 
@@ -423,28 +428,59 @@ struct Scored {
 }
 
 /// 類似貢献度から、説明語とグラフに使うベクトルを求める。
-fn hits<'a>(scored: impl Iterator<Item = Scored>, word: &dyn Fn(u32) -> &'a str) -> Vec<Hit> {
+fn hits<'a>(scored: impl Iterator<Item = Scored>, distinct: bool, word: &dyn Fn(u32) -> &'a str) -> Vec<Hit> {
+    let scored: Vec<Scored> = scored.collect();
+    // 説明語の候補になる単語が、検索結果の何件に共通するか(クエリ文書は数えない)
+    let mut common: HashMap<u32, f64> = HashMap::new();
+    if distinct {
+        let found = scored.iter().filter(|s| s.document.is_some());
+        for &(term, _) in found.flat_map(|s| &s.raw).filter(|&&(_, value)| value > 0.0) {
+            *common.entry(term).or_default() += 1.0;
+        }
+    }
+    let size = scored.len() as f64;
     let mut groups: HashMap<u32, usize> = HashMap::new();
     scored
+        .into_iter()
         .map(|Scored { document, similarity, total, raw }| {
-            let mut best = (0, 0.0);
-            for &(term, value) in &raw {
-                if value > best.1 {
-                    best = (term, value);
-                }
-            }
+            let keyword = keyword(&raw, word, |term| match common.get(&term) {
+                Some(count) if document.is_some() => (size / count).ln().powf(DISTINCT_POWER),
+                _ => 1.0,
+            });
             let next = groups.len() + 1;
-            let group = *groups.entry(best.0).or_insert(next);
-            // 安定ソートなので、同点でも先頭は説明語と一致する
-            let top_words = largest(raw.iter().copied(), TOP_WORDS, total, word);
+            let group = *groups.entry(keyword).or_insert(next);
+            // 安定ソートなので、論文の選び方では、同点でも先頭は説明語と一致する(記号が最大の場合を除く)
+            let mut top_words = largest(raw.iter().copied(), TOP_WORDS, total, word);
+            // 上位に入らない単語が説明語になったときは、その割合も分かるように最後の単語と入れ替える
+            if !top_words.is_empty() && top_words.iter().all(|(w, _)| w != word(keyword)) {
+                let value = raw.iter().find(|&&(term, _)| term == keyword).map_or(0.0, |&(_, value)| value);
+                top_words.pop();
+                top_words.push((word(keyword).to_owned(), value / total));
+            }
             // C版は中間ファイルに有効数字7桁で書き出していた。
             // 同点の判定が変わらないよう、ここでも同じ桁に丸める
             let mut contribution: Vector =
                 raw.into_iter().map(|(term, value)| (term, round_significant(value))).collect();
             normalize(&mut contribution);
-            Hit { document, keyword: word(best.0).to_owned(), group, similarity, top_words, contribution }
+            Hit { document, keyword: word(keyword).to_owned(), group, similarity, top_words, contribution }
         })
         .collect()
+}
+
+/// 類似貢献度に`scale`の倍率を掛けた値が、最大の単語。
+///
+/// 読点や全角空白のように、文字も数字も含まない単語は理由の説明にならないため、ほかに候補がない場合だけ選ぶ。
+fn keyword<'a>(raw: &Vector, word: &dyn Fn(u32) -> &'a str, scale: impl Fn(u32) -> f64) -> u32 {
+    let mut best = (0, 0.0);
+    let mut symbol = (0, 0.0);
+    for &(term, value) in raw {
+        let value = value * scale(term);
+        let best = if word(term).chars().any(char::is_alphanumeric) { &mut best } else { &mut symbol };
+        if value > best.1 {
+            *best = (term, value);
+        }
+    }
+    if best.1 > 0.0 { best.0 } else { symbol.0 }
 }
 
 /// 値が0より大きい単語を、大きい順に最大`limit`語と、`total`に占める割合で返す。
@@ -574,7 +610,7 @@ mod tests {
 
     fn with(ranking: Ranking, weights: &[(&str, f64)], exclude: Option<usize>) -> Options<'static> {
         let weights = weights.iter().map(|&(word, weight)| (word.to_owned(), weight)).collect();
-        Options { ranking, weights, exclude, semantic: None }
+        Options { ranking, weights, exclude, ..Options::default() }
     }
 
     #[test]
@@ -610,6 +646,55 @@ mod tests {
             assert_eq!(first(&[("犬", 0.0)]), [cry], "{ranking:?}");
             assert!(first(&[("犬", 0.0), ("鳴く", 0.0)]).is_empty(), "{ranking:?}");
         }
+    }
+
+    #[test]
+    fn 記号だけの単語はほかに候補がなければ説明語にする() {
+        // 「，」は1件、「犬」は2件に出るため、「，」の類似貢献度が最大になる
+        let index = Index::new(["犬 ，", "犬 走る", "　 猫", "車", "鳥"]);
+        for ranking in [Ranking::Tfidf, Ranking::Bm25] {
+            let hits = index.search_with("犬 ， 　", 10, &with(ranking, &[], None)).hits;
+            let found = |document| hits.iter().find(|h| h.document == Some(document)).unwrap();
+            assert_eq!(found(0).top_words[0].0, "，", "似ている理由の割合は変えない");
+            assert_eq!(found(0).keyword, "犬");
+            assert_eq!(found(2).keyword, "　");
+            assert_eq!((hits[0].keyword.as_str(), found(1).group), ("犬", hits[0].group));
+        }
+    }
+
+    #[test]
+    fn 偏りを減らすと多くに共通する単語が説明語になりにくい() {
+        // 3件に共通する「旅行」より、1件だけの「京都」の点数が高くなる。線に使うベクトルは変えない
+        let index = Index::new(["旅行 旅行 旅行 京都", "旅行 海", "旅行 山", "車", "鳥", "猫", "犬", "空"]);
+        let search = |distinct_keywords| {
+            index.search_with("旅行 旅行 京都", 10, &Options { distinct_keywords, ..Options::default() }).hits
+        };
+        let (paper, distinct) = (search(false), search(true));
+        let keywords = |hits: &[Hit]| hits.iter().map(|h| h.keyword.clone()).collect::<Vec<_>>();
+        assert_eq!(keywords(&paper), ["旅行", "旅行", "旅行", "旅行"]);
+        assert_eq!(keywords(&distinct), ["旅行", "京都", "旅行", "旅行"], "クエリ文書は変えない");
+        for (a, b) in paper.iter().zip(&distinct) {
+            assert_eq!((a.document, a.similarity, &a.top_words), (b.document, b.similarity, &b.top_words));
+            assert_eq!(a.contribution, b.contribution);
+        }
+    }
+
+    #[test]
+    fn 上位に入らない単語が説明語になったときも割合を返す() {
+        let raw = |values: &[f64]| (0..).zip(values.iter().copied()).collect::<Vector>();
+        let scored = |document, raw: Vector| {
+            let total = raw.iter().map(|(_, value)| value).sum();
+            Scored { document, similarity: total, total, raw }
+        };
+        // 0〜4番の単語はすべての文書に共通し、5番の単語は1件だけにある
+        let mut documents = vec![scored(None, raw(&[1.0; 6])), scored(Some(0), raw(&[0.2, 0.19, 0.18, 0.17, 0.16, 0.1]))];
+        documents.extend((1..30).map(|d| scored(Some(d), raw(&[0.2, 0.2, 0.2, 0.2, 0.2]))));
+        let names = ["一", "二", "三", "四", "五", "六"];
+        let hits = hits(documents.into_iter(), true, &|term| names[term as usize]);
+        assert_eq!((hits[1].keyword.as_str(), hits[1].top_words.len()), ("六", TOP_WORDS));
+        assert_eq!(hits[1].top_words.last().unwrap().0, "六");
+        assert!((hits[1].top_words.last().unwrap().1 - 0.1).abs() < 1e-12);
+        assert!(hits[1].top_words.is_sorted_by(|a, b| a.1 >= b.1));
     }
 
     #[test]

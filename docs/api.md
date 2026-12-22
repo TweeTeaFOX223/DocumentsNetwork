@@ -27,6 +27,8 @@
 | `seed`        | number  | なし    | `/graph` だけ。初期配置の乱数の種。同じ値なら同じ配置になる  |
 | `removeOverlaps` | boolean | `false` | `/graph` だけ。配置後にノードの重なりを取り除く（論文外）。半径はクエリ文書を12、ほかを6とする |
 | `keepAspect` | boolean | `false` | `/graph` だけ。配置の縦横比を保って描画領域に収める（論文外） |
+| `stableLayout` | boolean | `false` | `/graph` だけ。似た条件の図が似た形になるようにする（論文外）。`true` で `seed` を省略すると、種は1になる |
+| `distinctKeywords` | boolean | `false` | 検索結果の多くに共通する単語を、説明語に選ばれにくくする（論文外）。順位と類似度は変わらない |
 | `ranking`     | string  | `"TFIDF"` | 検索方法（`TFIDF` / `BM25` / `HYBRID`）。`BM25` と `HYBRID` は論文外。`HYBRID` は `--embedding` を付けて起動したときだけ使える |
 | `weights`     | object  | `{}`    | 単語の重みの倍率（論文外）。`{"カメラ": 3, "価格": 0}` のように、単語ごとに0〜10で指定する（100語まで）。`0` の単語は検索に使わない |
 | `collection`  | string  | `"default"` | 検索対象のコレクション（[データの登録](#データの登録コレクション)） |
@@ -53,7 +55,7 @@
 }
 ```
 - `id`：データ内の順番（1から始まる）。3ファイル形式では `doc.txt` の行番号です。画面用のAPIの `id`（順番 + 1）とは異なります。
-- `contributions`：類似度への貢献が大きい単語（最大5語）。`share` は類似度に占める割合（0〜1）です。
+- `contributions`：類似度への貢献が大きい単語（最大5語）。`share` は類似度に占める割合（0〜1）です。説明語が上位5語に入らない場合は、5番目の代わりに説明語を入れます。
 - 似ている文書がなければ、`results` は空の配列になります。
 
 `/graph` の応答は、`query` と `results` の各要素に座標 `x`、`y` が加わります。ほかに `edges`（`source` と `target` は文書の `id` で、`0` はクエリ文書）、座標の範囲 `width` と `height`、使用した `layout`、`graph`、`seed` があります。

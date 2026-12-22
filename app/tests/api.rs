@@ -16,6 +16,8 @@ fn request(text: &str) -> GraphRequest {
         seed: Some(1),
         remove_overlaps: false,
         keep_aspect: false,
+        stable_layout: false,
+        distinct_keywords: false,
         collection: None,
         ranking: None,
         weights: Default::default(),
@@ -166,4 +168,18 @@ fn 順位の計算方法と単語の重みと除く文書を指定できる() {
         let error = run(ranking, &weights, exclude).err().unwrap().0;
         assert!(error.contains(expected), "{error}");
     }
+}
+
+#[test]
+fn 形を安定させると種を指定しなくても同じ図になる() {
+    let app = app();
+    let generate = |stable_layout| {
+        let request = GraphRequest { seed: None, stable_layout, ..request("犬が公園で走る") };
+        app.generate(request).unwrap()
+    };
+    let (first, second) = (generate(true), generate(true));
+    assert_eq!((first.seed, second.seed), (1, 1));
+    assert_eq!(positions(&first), positions(&second));
+    let ids = |response: &GraphResponse| response.nodes.iter().map(|n| (n.id, n.keyword.clone())).collect::<Vec<_>>();
+    assert_eq!(ids(&first), ids(&generate(false)), "順位と説明語は変えない");
 }

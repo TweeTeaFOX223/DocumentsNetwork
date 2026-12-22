@@ -117,6 +117,9 @@ function renderDebugPanel()
     const aspectNote = latest?.request?.keepAspect
         ? `<div class="quality-panel-note is-warning">このグラフは、配置の縦横比を保って描いています（論文外の処理）。cv とストレスは、縦と横を別々に広げる論文の描き方より小さくなりやすいため、論文の方法の結果とは直接比べられません。</div>`
         : "";
+    const stableNote = latest?.request?.stableLayout
+        ? `<div class="quality-panel-note is-warning">このグラフは、図の形を安定させる処理を使っています（論文外の処理）。KK と KKCE では、計算を始める配置が論文の方法と異なるため、cv とストレスが小さくなりやすくなります。</div>`
+        : "";
     const rankingNote = latest?.request?.ranking || latest?.request?.weights
         ? `<div class="quality-panel-note is-warning">このグラフは、論文外の検索条件（${latest.request.ranking ? rankingLabelMap[latest.request.ranking] : "単語の重みの変更"}）で選んだ文書を使っています。論文の方法の結果と比べるときは注意してください。</div>`
         : "";
@@ -130,6 +133,7 @@ function renderDebugPanel()
                 </div>
                 ${overlapRemovedNote}
                 ${aspectNote}
+                ${stableNote}
                 ${rankingNote}
                 <div class="quality-section">
                     <div class="quality-section-title">生成中のグラフの定量評価</div>

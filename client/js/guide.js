@@ -32,15 +32,15 @@ sequenceDiagram
     D->>D: 0_data を読み込み、<br/>索引を作成
 
     Note over U,D: グラフの生成
-    U->>C: クエリ文書を入力し、必要なら設定(配置方法・グラフの種類・検索方法・検索件数・縦横比・重なりの除去)を選択
+    U->>C: クエリ文書を入力し、必要なら設定(配置方法・グラフの種類・検索方法・検索件数・説明語の選び方・縦横比・図の形の安定・重なりの除去)を選択
     C->>M: text(クエリ文書の原文)
     M-->>C: wakachiSentence(単語に分けた文章)
-    C->>A: name / normalText / wakachiText / networkType / graphType / searchNum / removeOverlaps<br/>(変えたときだけ) ranking / weights / keepAspect / excludeDocument / collection
+    C->>A: name / normalText / wakachiText / networkType / graphType / searchNum / removeOverlaps<br/>(変えたときだけ) ranking / weights / keepAspect / stableLayout / distinctKeywords / excludeDocument / collection
     A->>D: 単語に分けたクエリ文書・検索件数・検索方法・単語の重み・除く文書
     D->>D: 類似文書を検索し、<br/>類似貢献度を計算
     D-->>A: 類似文書・類似度・類似貢献度
     A->>A: 構成グラフ(KNN / MST / HML / MKNN)を作成
-    A->>A: 座標(SE / MDS / CE / KK / KKCE)を計算し、<br/>描画領域に合わせる(指定があれば縦横比を保ち、重なりを取り除く)
+    A->>A: 座標(SE / MDS / CE / KK / KKCE)を計算し、<br/>描画領域に合わせる(指定があれば縦横比を保ち、重なりを取り除き、向きをそろえる)
     A-->>C: nodes(座標・説明語・順位・類似度・貢献の大きい単語・本文)<br/>edges(つながりと類似度) / seed
     C->>C: ネットワーク図・凡例・検索結果の一覧を表示
     C->>C: cv と on(と論文外の参考指標)を計算し、<br/>評価と比較散布図を更新

@@ -15,7 +15,7 @@ test("評価を表示し、通信ログを保存できる", async ({ page }) => 
     const log = JSON.parse(data.toString());
     expect(log.request.normalText).toBe(sampleText);
     expect(log.response.body.nodes).toHaveLength(100);
-    expect(log.generation).toMatchObject({ search: "100件", ranking: "TFIDF", removeOverlaps: false, keepAspect: false });
+    expect(log.generation).toMatchObject({ search: "100件", ranking: "TFIDF", removeOverlaps: false, keepAspect: false, stableLayout: false, distinctKeywords: false });
 });
 
 test("シーケンス図を開いて閉じられる", async ({ page }) => {

@@ -73,6 +73,8 @@ export interface NetworkOption {
     search: string;
     removeOverlaps: boolean;
     keepAspect: boolean;
+    stableLayout: boolean;
+    distinctKeywords: boolean;
     ranking: string;
     weights: Record<string, number>;
     excludeDocument: number | null;
@@ -88,6 +90,8 @@ export interface GraphRequest {
     searchNum: string;
     removeOverlaps: boolean;
     keepAspect?: boolean;
+    stableLayout?: boolean;
+    distinctKeywords?: boolean;
     collection?: string;
     ranking?: string;
     weights?: Record<string, number>;

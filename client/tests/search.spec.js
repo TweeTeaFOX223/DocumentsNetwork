@@ -63,6 +63,58 @@ test("論文外の配置方法と縦横比の設定を送り、URLから元に�
     await expect(page.locator("#box-quality")).not.toContainText("配置の縦横比を保って描いています");
 });
 
+test("図の形を安定させると、生成し直しても同じ図になり、URLから元に戻せる", async ({ page, context }) => {
+    await openWithGraph(page);
+    await openOptions(page);
+    const positions = (target) => target.locator("#box-network circle").evaluateAll((circles) =>
+        circles.map((circle) => `${circle.getAttribute("cx")},${circle.getAttribute("cy")}`));
+    await page.check("#stable-layout");
+    expect(await generate(page)).toMatchObject({ stableLayout: true });
+    await expect(page.locator("#generation-status")).toContainText("「図の形を安定させる」");
+    await expect(page.locator("#option-summary")).toContainText("図の形を安定させる");
+    await expect(page.locator("#box-quality")).toContainText("図の形を安定させる処理を使っています");
+    const first = await positions(page);
+    await generate(page);
+    expect(await positions(page)).toEqual(first);
+
+    const other = await context.newPage();
+    await other.goto(page.url());
+    await waitForGraph(other);
+    await expect(other.locator("#stable-layout")).toBeChecked();
+    expect(await positions(other)).toEqual(first);
+    await other.close();
+
+    await page.uncheck("#stable-layout");
+    expect(await generate(page)).not.toHaveProperty("stableLayout");
+    await expect(page.locator("#box-quality")).not.toContainText("図の形を安定させる処理を使っています");
+});
+
+test("色の偏りを減らすと、順位を変えずに、最も多い説明語の件数が減る", async ({ page, context }) => {
+    await openWithGraph(page);
+    const largest = (request) => page.evaluate(async (body) => {
+        const response = await fetch("./api/graph", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const { nodes } = await response.json();
+        const counts = new Map();
+        nodes.slice(1).forEach(({ keyword }) => counts.set(keyword, (counts.get(keyword) || 0) + 1));
+        return { ids: nodes.map(({ id }) => id), count: Math.max(...counts.values()) };
+    }, request);
+    const paper = await largest(await generate(page));
+    await openOptions(page);
+    await page.check("#distinct-keywords");
+    const request = await generate(page);
+    expect(request).toMatchObject({ distinctKeywords: true });
+    await expect(page.locator("#generation-status")).toContainText("「色の偏りを減らす」");
+    const distinct = await largest(request);
+    expect(distinct.ids).toEqual(paper.ids);
+    expect(distinct.count).toBeLessThan(paper.count);
+
+    const other = await context.newPage();
+    await other.goto(page.url());
+    await waitForGraph(other);
+    await expect(other.locator("#distinct-keywords")).toBeChecked();
+    await other.close();
+});
+
 test("検索方法をBM25にすると順位が変わり、評価に注意書きを出す", async ({ page }) => {
     await openWithGraph(page);
     const before = await topResults(page);

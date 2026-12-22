@@ -15,7 +15,7 @@
 | `app/src/search.rs`    | TF-IDFによる検索、類似貢献度ベクトルの計算、論文外の検索方法と単語の重み |
 | `app/src/semantic.rs`  | 論文外の「BM25＋意味」で使う、単語の意味のベクトル                     |
 | `app/src/graph.rs`     | グラフ構成法（`KNN` / `MST` / `HML`、論文外の `MKNN`）                 |
-| `app/src/layout.rs`    | 可視化手法（`SE` / `MDS` / `CE` / `KK`、論文外の `KKCE`）、論文外の重なりの除去と縦横比の保持 |
+| `app/src/layout.rs`    | 可視化手法（`SE` / `MDS` / `CE` / `KK`、論文外の `KKCE`）、論文外の重なりの除去、縦横比の保持、図の形の安定化 |
 | `app/src/overview.rs`  | コーパス全体の地図（おまけ）。グラフの作成、配置、評価                 |
 | `app/src/topics.rs`    | 地図の話題の自動分けと名前付け                                         |
 | `client/index.html`、`client/map.html` | 検索結果の画面と、コーパス全体の地図の画面             |
@@ -69,6 +69,8 @@ client からサーバーへ送るリクエストと、返却されるレスポ�
 | `seed`        | number | 任意 | 初期配置の乱数の種                               |
 | `removeOverlaps` | boolean | 任意 | 配置後にノードの重なりを取り除く（論文外）。省略時は `false` |
 | `keepAspect` | boolean | 任意 | 配置の縦横比を保って描画領域に収める（論文外）。省略時は `false` |
+| `stableLayout` | boolean | 任意 | 似た条件の図が似た形になるようにする（論文外）。省略時は `false` |
+| `distinctKeywords` | boolean | 任意 | 検索結果の多くに共通する単語を、説明語に選ばれにくくする（論文外）。省略時は `false` |
 | `ranking`     | string | 任意 | 検索方法（`TFIDF` / `BM25` / `HYBRID`）。省略時は `TFIDF` |
 | `weights`     | object | 任意 | 単語の重みの倍率（0〜10、100語まで）。省略時はすべて1 |
 | `excludeDocument` | number | 任意 | 検索結果から除く文書の、データ内の順番（1から始まる。ノードの `id` − 1） |
@@ -106,7 +108,7 @@ client からサーバーへ送るリクエストと、返却されるレスポ�
 - `keyword`（string）：そのノードの説明語（例：旅行、CM）。ノードがどのトピックで類似しているかを示す
 - `rank`（number）：クエリ文書との類似度の順位。クエリ文書は0
 - `querySimilarity`（number）：クエリ文書とのコサイン類似度
-- `contributions`（array）：類似度への貢献が大きい単語（最大5語、大きい順）。`word` は単語、`share` は `querySimilarity` に占める割合（0〜1）
+- `contributions`（array）：類似度への貢献が大きい単語（最大5語、大きい順）。説明語が上位5語に入らない場合は、5番目の代わりに説明語を入れる。`word` は単語、`share` は `querySimilarity` に占める割合（0〜1）
 - `id`（number）：文書ID。クエリ文書は1、それ以外はデータ内の順番 + 1（3ファイル形式では uid.txt の行番号 + 1）
 - `fileName`（string）：文書の名前（3ファイル形式では uid.txt に記載されたもの）
 - `title`（string）：文書の本文テキスト。ホバー時の概要表示やクリック時の詳細表示に使用される

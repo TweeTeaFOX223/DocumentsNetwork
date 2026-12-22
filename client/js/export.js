@@ -126,6 +126,8 @@ export function getOptionSuffix(option)
     return [
         option.removeOverlaps ? "_重なり除去" : "",
         option.keepAspect ? "_縦横比維持" : "",
+        option.stableLayout ? "_形を安定" : "",
+        option.distinctKeywords ? "_色の偏り減" : "",
         option.ranking === "TFIDF" ? "" : `_${rankingLabelMap[option.ranking]}`,
         Object.keys(option.weights).length > 0 ? "_重み変更" : ""
     ].join("");

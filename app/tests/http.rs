@@ -173,23 +173,25 @@ async fn グラフは検索と同じ結果に座標と線を加える() {
 #[tokio::test]
 async fn 画面用のapiと同じ計算結果になる() {
     let cases = [
-        ("KK", "KNN", false, false),
-        ("SE", "MST", false, false),
-        ("MDS", "HML", false, false),
-        ("CE", "KNN", false, false),
-        ("KK", "MKNN", false, false),
-        ("SE", "KNN", true, false),
-        ("KKCE", "KNN", false, false),
-        ("KKCE", "KNN", false, true),
-        ("SE", "KNN", true, true),
+        ("KK", "KNN", false, false, false),
+        ("SE", "MST", false, false, false),
+        ("MDS", "HML", false, false, false),
+        ("CE", "KNN", false, false, false),
+        ("KK", "MKNN", false, false, false),
+        ("SE", "KNN", true, false, false),
+        ("KKCE", "KNN", false, false, false),
+        ("KKCE", "KNN", false, true, false),
+        ("SE", "KNN", true, true, false),
+        ("KK", "KNN", false, false, true),
+        ("KKCE", "KNN", true, true, true),
     ];
-    for (layout, graph, remove, keep) in cases {
+    for (layout, graph, remove, keep, extra) in cases {
         let old = post(
             "/api/graph",
             json!({
                 "name": "1 a.txt", "normalText": "犬が走る", "networkType": layout,
                 "graphType": graph, "searchNum": "10", "seed": 7, "removeOverlaps": remove,
-                "keepAspect": keep
+                "keepAspect": keep, "stableLayout": extra, "distinctKeywords": extra
             }),
         )
         .await;
@@ -197,7 +199,7 @@ async fn 画面用のapiと同じ計算結果になる() {
             "/api/v1/graph",
             json!({
                 "text": "犬が走る", "limit": 9, "layout": layout, "graph": graph, "seed": 7,
-                "removeOverlaps": remove, "keepAspect": keep
+                "removeOverlaps": remove, "keepAspect": keep, "stableLayout": extra, "distinctKeywords": extra
             }),
         )
         .await;
@@ -208,6 +210,9 @@ async fn 画面用のapiと同じ計算結果になる() {
             .chain(new.body["results"].as_array().unwrap().iter().map(|n| (&n["x"], &n["y"])))
             .collect();
         assert_eq!(old_points, new_points, "{layout} {graph}");
+        let keywords: Vec<_> = old.body["nodes"].as_array().unwrap()[1..].iter().map(|n| &n["keyword"]).collect();
+        let new_keywords: Vec<_> = new.body["results"].as_array().unwrap().iter().map(|n| &n["keyword"]).collect();
+        assert_eq!(keywords, new_keywords);
         assert_eq!(
             old.body["edges"].as_array().unwrap().len(),
             new.body["edges"].as_array().unwrap().len()

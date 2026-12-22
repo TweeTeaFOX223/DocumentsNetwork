@@ -194,6 +194,8 @@ export function getQualitySeriesFromLogs(requestLogs)
                 generation.search || (log.request?.searchNum ? `${log.request.searchNum}件` : "?"),
                 ...(log.request?.removeOverlaps ? ["重なり除去"] : []),
                 ...(log.request?.keepAspect ? ["縦横比維持"] : []),
+                ...(log.request?.stableLayout ? ["形を安定"] : []),
+                ...(log.request?.distinctKeywords ? ["色の偏り減"] : []),
                 ...(log.request?.ranking ? [log.request.ranking] : []),
                 ...(log.request?.weights ? ["重み変更"] : [])
             ].join(" / ");

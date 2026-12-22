@@ -83,6 +83,7 @@
                                 <label class="option-item"><input type="radio" name="visual" value="SE">スペクトラル法(SE)</label>
                                 <label class="option-item"><input type="radio" name="visual" value="KKCE">ばねモデル＋CE混合(KKCE) <span class="option-badge is-extra">論文外</span></label>
                                 <label class="option-item is-separated"><input type="checkbox" id="keep-aspect">縦横比を保つ <span class="option-badge is-extra">論文外</span></label>
+                                <label class="option-item"><input type="checkbox" id="stable-layout">図の形を安定させる <span class="option-badge is-extra">論文外</span></label>
                                 <label class="option-item"><input type="checkbox" id="remove-overlaps">配置後に重なりを除去 <span class="option-badge is-extra">論文外</span></label>
                             </div>
                         </fieldset>
@@ -105,6 +106,13 @@
                             </select>
                             <p id="ranking-note" class="option-note" hidden></p>
                         </div>
+                        <fieldset class="option-group">
+                            <legend class="form-heading">説明語（丸の色）</legend>
+                            <div class="option-list">
+                                <label class="option-item"><input type="checkbox" id="distinct-keywords">色の偏りを減らす <span class="option-badge is-extra">論文外</span></label>
+                            </div>
+                            <p class="option-note">多くの文書に共通する単語より、文書ごとに違う単語を選びます。</p>
+                        </fieldset>
                         <fieldset class="option-group">
                             <legend class="form-heading">検索件数（推奨は100件）</legend>
                             <p class="option-note">入力した文章も1件と数えます。100件なら、似ている文書は最大99件です。</p>
@@ -242,9 +250,10 @@
                     <p>図は、ホイールで拡大・縮小、ドラッグで移動できます。</p>
                     <h4>詳しい設定</h4>
                     <dl class="usage-list">
-                        <dt>配置方法</dt><dd>丸をどこに置くかの計算方法。</dd>
+                        <dt>配置方法</dt><dd>丸をどこに置くかの計算方法。生成のたびに図の形が変わるのを防ぐには、「図の形を安定させる」を選びます。</dd>
                         <dt>グラフの種類</dt><dd>どの文書同士を線で結ぶかの決め方。</dd>
                         <dt>検索方法</dt><dd>似ている文書の順位の計算方法。</dd>
+                        <dt>説明語</dt><dd>丸の色を決める単語の選び方。ほとんどの丸が同じ色になるときは、「色の偏りを減らす」を試してください。</dd>
                         <dt>検索件数</dt><dd>図に表示する文書の数。入力した文章も1件と数えます。</dd>
                     </dl>
                     <p>「論文外」と書かれた設定は、元になった研究の方法にはなく、このアプリで追加したものです。</p>

@@ -19,7 +19,7 @@ use crate::api::{self, Problem, ProblemCode};
 use crate::collection::{Collection, Collections};
 use crate::dataset::{parse_name, Dataset};
 use crate::graph::{self, Graph, GraphType};
-use crate::layout::{self, Fit, LayoutType, Point};
+use crate::layout::{self, Fit, LayoutType, Point, Style};
 use crate::overview::{self, Labels, MapLayout};
 use crate::search::{cosine, Hit, Options, Ranking, SearchResult};
 use crate::semantic::{Embedding, Semantic};
@@ -68,6 +68,8 @@ pub struct Conditions {
     pub weights: HashMap<String, f64>,
     /// 結果に含めない文書(0始まり)
     pub exclude: Option<usize>,
+    /// 検索結果の多くに共通する単語を、説明語に選ばれにくくする
+    pub distinct_keywords: bool,
 }
 
 /// 接続の制限。
@@ -111,6 +113,12 @@ pub struct GraphRequest {
     /// 配置の縦横比を保って描画領域に収めるかどうか(論文にない追加の処理)
     #[serde(default)]
     pub keep_aspect: bool,
+    /// 似た条件の図が似た形になるようにするかどうか(論文にない追加の処理)
+    #[serde(default)]
+    pub stable_layout: bool,
+    /// 検索結果の多くに共通する単語を、説明語に選ばれにくくするかどうか(論文にない追加の処理)
+    #[serde(default)]
+    pub distinct_keywords: bool,
     /// 検索対象のコレクション。省略時は`default`
     #[serde(default)]
     pub collection: Option<String>,
@@ -555,7 +563,7 @@ impl App {
         limit: usize,
         conditions: Conditions,
     ) -> Result<SearchResult, String> {
-        let Conditions { ranking, weights, exclude } = conditions;
+        let Conditions { ranking, weights, exclude, distinct_keywords } = conditions;
         if weights.len() > MAX_WEIGHTS {
             return Err(format!("weightsに指定できる単語は{MAX_WEIGHTS}個までです。"));
         }
@@ -572,7 +580,7 @@ impl App {
             }
             _ => None,
         };
-        Ok(index.search_with(words, limit, &Options { ranking, weights, exclude, semantic }))
+        Ok(index.search_with(words, limit, &Options { ranking, weights, exclude, distinct_keywords, semantic }))
     }
 
     /// 検索結果からグラフを作り、座標を計算する。
@@ -581,20 +589,16 @@ impl App {
         result: &SearchResult,
         graph_type: GraphType,
         layout_type: LayoutType,
-        fit: Fit,
+        style: Style,
         seed: Option<u32>,
-        remove_overlaps: bool,
     ) -> Placement {
         let vectors: Vec<_> = result.hits.iter().map(|h| h.contribution.clone()).collect();
         let graph = graph::build(graph_type, &vectors, result.vocabulary);
         let seed = seed.or(self.seed).unwrap_or_else(|| {
             // SEは乱数を使わず、MDSは初期値によらず同じ解に収束する
-            if layout_type.is_randomized() { time_seed() } else { 1 }
+            if layout_type.is_randomized() && !style.stable { time_seed() } else { 1 }
         });
-        let mut points = layout::place(layout_type, &graph, fit, seed);
-        if remove_overlaps {
-            points = layout::remove_overlaps(points, fit);
-        }
+        let points = layout::arrange(layout_type, &graph, style, seed);
         Placement { graph, points, seed }
     }
 
@@ -646,7 +650,12 @@ impl App {
         };
         let collection = self.required_collection(request.collection.as_deref())?;
         let dataset = &collection.dataset;
-        let conditions = Conditions { ranking, weights: request.weights, exclude };
+        let conditions = Conditions {
+            ranking,
+            weights: request.weights,
+            exclude,
+            distinct_keywords: request.distinct_keywords,
+        };
         let result = self.search(&collection, &wakachi, limit, conditions).map_err(BadRequest)?;
         if result.hits.len() < 2 {
             return Err(BadRequest(NO_SIMILAR_DOCUMENTS.to_owned()));
@@ -656,9 +665,12 @@ impl App {
             &result,
             graph_type,
             layout_type,
-            Fit::new(request.keep_aspect),
+            Style {
+                fit: Fit::new(request.keep_aspect),
+                stable: request.stable_layout,
+                remove_overlaps: request.remove_overlaps,
+            },
             request.seed,
-            request.remove_overlaps,
         );
 
         let query_name = parse_name(&request.name);

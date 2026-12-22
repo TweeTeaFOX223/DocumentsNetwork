@@ -197,6 +197,8 @@ function describeExtraConditions(option)
         ...(option.graph === "MKNN" ? [graphLabelMap.MKNN] : []),
         ...(option.ranking === "TFIDF" ? [] : [`検索方法は${rankingLabelMap[option.ranking]}`]),
         ...(Object.keys(option.weights).length > 0 ? ["単語の重みを変更"] : []),
+        ...(option.distinctKeywords ? ["色の偏りを減らす"] : []),
+        ...(option.stableLayout ? ["図の形を安定させる"] : []),
         ...(option.keepAspect ? ["縦横比を保つ"] : []),
         ...(option.removeOverlaps ? ["配置後に重なりを除去"] : [])
     ];

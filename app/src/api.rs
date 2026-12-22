@@ -23,7 +23,7 @@ use utoipa::{Modify, OpenApi, ToSchema};
 use crate::collection::{self, Collection, Refused, Saved, Summary};
 use crate::dataset::{self, Dataset};
 use crate::graph::GraphType;
-use crate::layout::{Fit, LayoutType, HEIGHT, WIDTH};
+use crate::layout::{Fit, LayoutType, Style, HEIGHT, WIDTH};
 use crate::search::{cosine, Hit, Ranking, SearchResult};
 use crate::server::{App, Conditions, Contribution};
 use crate::validation::Report;
@@ -103,6 +103,11 @@ struct SearchRequest {
     #[serde(default)]
     #[schema(example = json!({"スマートフォン": 3, "発売": 0}))]
     weights: HashMap<String, f64>,
+    /// 検索結果の多くに共通する単語を、説明語に選ばれにくくするかどうか(論文にない追加の処理)。
+    /// 順位、類似度、貢献の割合、グラフの線は変わらない
+    #[serde(default)]
+    #[schema(default = false)]
+    distinct_keywords: bool,
 }
 
 /// グラフの条件。`text`以外を省略すると、推奨の設定になる。
@@ -136,6 +141,12 @@ struct GraphRequest {
     #[serde(default)]
     #[schema(default = false)]
     keep_aspect: bool,
+    /// 似た条件の図が似た形になるようにするかどうか(論文にない追加の処理)。`KK`と`KKCE`は、
+    /// 乱数の代わりに多次元尺度法の配置から計算を始める。どの配置方法でも、順位の高い文書が左上に
+    /// 寄る向きにそろえる。`true`で`seed`を省略すると、種は1になる
+    #[serde(default)]
+    #[schema(default = false)]
+    stable_layout: bool,
     /// 検索対象のコレクション。省略時は起動時に読み込んだ`default`
     #[schema(example = "default")]
     collection: Option<String>,
@@ -147,6 +158,11 @@ struct GraphRequest {
     #[serde(default)]
     #[schema(example = json!({"スマートフォン": 3, "発売": 0}))]
     weights: HashMap<String, f64>,
+    /// 検索結果の多くに共通する単語を、説明語に選ばれにくくするかどうか(論文にない追加の処理)。
+    /// 順位、類似度、貢献の割合、グラフの線は変わらない
+    #[serde(default)]
+    #[schema(default = false)]
+    distinct_keywords: bool,
 }
 
 /// 登録するデータ(JSONの場合)。
@@ -491,7 +507,12 @@ async fn search(
 ) -> Result<Json<SearchResponse>, Problem> {
     let collection = collection_or_problem(&app, request.collection.as_deref()).await?;
     run(move || {
-        let conditions = Conditions { ranking: request.ranking, weights: request.weights, exclude: None };
+        let conditions = Conditions {
+            ranking: request.ranking,
+            weights: request.weights,
+            exclude: None,
+            distinct_keywords: request.distinct_keywords,
+        };
         let result = find(&app, &collection, &request.text, request.limit, conditions)?;
         let mut hits = result.hits.iter();
         Ok(SearchResponse {
@@ -522,7 +543,12 @@ async fn graph(
 ) -> Result<Json<GraphResponse>, Problem> {
     let collection = collection_or_problem(&app, request.collection.as_deref()).await?;
     run(move || {
-        let conditions = Conditions { ranking: request.ranking, weights: request.weights, exclude: None };
+        let conditions = Conditions {
+            ranking: request.ranking,
+            weights: request.weights,
+            exclude: None,
+            distinct_keywords: request.distinct_keywords,
+        };
         let result = find(&app, &collection, &request.text, request.limit, conditions)?;
         if result.hits.len() < 2 {
             return Err(Problem::new(
@@ -535,9 +561,12 @@ async fn graph(
             &result,
             request.graph,
             request.layout,
-            Fit::new(request.keep_aspect),
+            Style {
+                fit: Fit::new(request.keep_aspect),
+                stable: request.stable_layout,
+                remove_overlaps: request.remove_overlaps,
+            },
             request.seed,
-            request.remove_overlaps,
         );
         let mut nodes = result.hits.iter().zip(&placement.points);
         let (first, &[x, y]) = nodes.next().expect("2件以上あることを確認済み");

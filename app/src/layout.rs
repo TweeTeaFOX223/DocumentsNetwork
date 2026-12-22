@@ -64,6 +64,17 @@ impl Fit {
     }
 }
 
+/// 配置の計算と、計算した後の処理の選び方。既定は論文の方法。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Style {
+    pub fit: Fit,
+    /// 似た条件の図が似た形になるようにする(論文にない追加の処理)。
+    /// KKとKKCEは、乱数の代わりに多次元尺度法の配置から計算を始める。どの配置方法でも、最後に向きをそろえる
+    pub stable: bool,
+    /// ノードの重なりを取り除く(論文にない追加の処理)
+    pub remove_overlaps: bool,
+}
+
 impl LayoutType {
     pub fn parse(name: &str) -> Option<Self> {
         match name {
@@ -79,6 +90,71 @@ impl LayoutType {
     /// C版で、実行のたびに初期配置が変わる手法かどうか。
     pub fn is_randomized(self) -> bool {
         matches!(self, Self::Ce | Self::Kk | Self::Kkce)
+    }
+}
+
+/// `style`に従ってグラフを配置する。ノードは検索結果の順位の順に並んでいること。
+pub fn arrange(kind: LayoutType, graph: &Graph, style: Style, seed: u32) -> Vec<Point> {
+    let Style { fit, stable, remove_overlaps: remove } = style;
+    let mut points = if stable { place_from_mds(kind, graph, fit, seed) } else { place(kind, graph, fit, seed) };
+    if remove {
+        points = remove_overlaps(points, fit);
+    }
+    if stable {
+        orient(&mut points);
+    }
+    points
+}
+
+/// KKとKKCEを、多次元尺度法の配置から計算する。ほかの配置方法と、計算できなかった場合は[`place`]と同じ。
+fn place_from_mds(kind: LayoutType, graph: &Graph, fit: Fit, seed: u32) -> Vec<Point> {
+    if matches!(kind, LayoutType::Kk | LayoutType::Kkce) {
+        let mut rng = Rng::new(seed);
+        for _ in 0..10 {
+            let points = spring_from_mds(graph, &mut rng)
+                .map(|p| if kind == LayoutType::Kkce { mix(graph, p) } else { p });
+            if let Some(points) = points.filter(|p| p.iter().flatten().all(|v| v.is_finite())) {
+                return fit.apply(points);
+            }
+        }
+    }
+    place(kind, graph, fit, seed)
+}
+
+/// 多次元尺度法の配置から始める、ばねモデル法。
+fn spring_from_mds(graph: &Graph, rng: &mut Rng) -> Option<Vec<Point>> {
+    /// 同じ座標のノードを離すための、初期配置のずれの幅
+    const JITTER: f64 = 0.05;
+    let mut points = mds(graph, rng)?;
+    let spring = Spring::new(graph);
+    // ばねモデル法の目的関数が最小になる倍率に、大きさを合わせる
+    let (mut linear, mut square) = (0.0, 0.0);
+    for i in 0..points.len() {
+        for j in i + 1..points.len() {
+            let ratio = difference(points[i], points[j]).1.sqrt() / spring.length[i][j];
+            linear += ratio;
+            square += ratio * ratio;
+        }
+    }
+    let scale = linear / square;
+    for value in points.iter_mut().flatten() {
+        *value = *value * scale + (f64::from(rng.next() % 1000) / 1000.0 - 0.5) * JITTER;
+    }
+    descend_from(spring, points, rng)
+}
+
+/// 左右と上下を必要に応じて反転し、順位の高い文書が左上に寄る向きにそろえる。
+///
+/// 配置の計算では、裏返した図も同じ良さになり、どちらになるかは決まらない。
+fn orient(points: &mut [Point]) {
+    let middle = (points.len() as f64 - 1.0) / 2.0;
+    for (axis, size) in [WIDTH, HEIGHT].into_iter().enumerate() {
+        let lean: f64 = points.iter().enumerate().map(|(rank, p)| (middle - rank as f64) * p[axis]).sum();
+        if lean > 0.0 {
+            for p in points.iter_mut() {
+                p[axis] = ((size - p[axis]) * 1e6).round() / 1e6;
+            }
+        }
     }
 }
 
@@ -372,11 +448,9 @@ fn difference(a: Point, b: Point) -> (Point, f64) {
     (d, d[0] * d[0] + d[1] * d[1])
 }
 
-/// 勾配が最大のノードを選び、ニュートン法で動かすことを収束するまで繰り返す。
-/// 途中で値が発散した場合は`None`を返す。
+/// 乱数で決めた配置から、[`descend_from`]で計算する。
 fn descend(energy: impl Energy, rng: &mut Rng) -> Option<Vec<Point>> {
-    let n = energy.len();
-    let mut points: Vec<Point> = (0..n)
+    let points = (0..energy.len())
         .map(|_| {
             [(); 2].map(|_| {
                 let value = f64::from(rng.next() % 10000) / 10000.0;
@@ -384,7 +458,13 @@ fn descend(energy: impl Energy, rng: &mut Rng) -> Option<Vec<Point>> {
             })
         })
         .collect();
+    descend_from(energy, points, rng)
+}
 
+/// 勾配が最大のノードを選び、ニュートン法で動かすことを収束するまで繰り返す。
+/// 途中で値が発散した場合は`None`を返す。
+fn descend_from(energy: impl Energy, mut points: Vec<Point>, rng: &mut Rng) -> Option<Vec<Point>> {
+    let n = energy.len();
     let mut gradient = vec![[0.0; 2]; n];
     let mut total = 0.0;
     for i in 0..n {
@@ -761,6 +841,46 @@ mod tests {
             place(LayoutType::Kkce, &graph, Fit::Stretch, 5),
             place(LayoutType::Kkce, &graph, Fit::Stretch, 5)
         );
+    }
+
+    #[test]
+    fn 形を安定させると乱数の種が違ってもほぼ同じ形と向きになる() {
+        // 長さの違う枝を持つ木。ノードの番号は順位を表す
+        let edges = [(0, 1), (0, 2), (0, 3), (1, 4), (4, 5), (5, 6), (2, 7), (7, 8), (3, 9), (9, 10), (10, 11), (11, 12)];
+        let mut graph: Graph = vec![Vec::new(); 13];
+        for (a, b) in edges {
+            graph[a].push(b);
+            graph[b].push(a);
+        }
+        for kind in [LayoutType::Kk, LayoutType::Kkce, LayoutType::Mds, LayoutType::Se] {
+            for fit in [Fit::Stretch, Fit::KeepAspect] {
+                let style = Style { fit, stable: true, remove_overlaps: false };
+                let first = arrange(kind, &graph, style, 1);
+                for p in &first {
+                    assert!((0.0..=WIDTH).contains(&p[0]) && (0.0..=HEIGHT).contains(&p[1]));
+                }
+                for axis in 0..2 {
+                    let lean: f64 = first.iter().enumerate().map(|(i, p)| (6.0 - i as f64) * p[axis]).sum();
+                    assert!(lean <= 1e-3, "{kind:?} {fit:?}: 上位が左上に寄る");
+                }
+                for seed in 2..6 {
+                    let moved = arrange(kind, &graph, style, seed);
+                    // 種は初期配置のわずかなずれに使うため、座標は完全には一致しない
+                    let gaps = first.iter().zip(&moved).map(|(a, b)| difference(*a, *b).1.sqrt());
+                    let mean = gaps.sum::<f64>() / first.len() as f64;
+                    assert!(mean < 0.02 * WIDTH, "{kind:?} {fit:?} 種{seed}: {mean}");
+                }
+            }
+        }
+        // 選ばなければ、論文の方法のまま
+        for kind in [LayoutType::Se, LayoutType::Mds, LayoutType::Ce, LayoutType::Kk] {
+            assert_eq!(arrange(kind, &graph, Style::default(), 3), place(kind, &graph, Fit::Stretch, 3));
+        }
+        // 2ノードや、すべてが同じ距離のグラフでも計算できる
+        for graph in [vec![vec![1], vec![0]], vec![vec![1, 2], vec![0, 2], vec![0, 1]]] {
+            let points = arrange(LayoutType::Kkce, &graph, Style { stable: true, ..Style::default() }, 1);
+            assert!(points.iter().flatten().all(|v| v.is_finite()));
+        }
     }
 
     #[test]
