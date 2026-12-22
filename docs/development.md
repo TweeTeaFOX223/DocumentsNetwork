@@ -17,8 +17,8 @@
 | `app/src/search.rs`    | TF-IDFによる検索、類似貢献度ベクトルの計算、論文外の検索方法と単語の重み |
 | `app/src/semantic.rs`  | 論文外の「BM25＋意味」で使う、単語の意味のベクトル                     |
 | `app/src/graph.rs`     | グラフ構成法（`KNN` / `MST` / `HML`、論文外の `MKNN`）                 |
-| `app/src/layout.rs`    | 可視化手法（`SE` / `MDS` / `CE` / `KK`、論文外の `KKCE`）、論文外の重なりの除去、縦横比の保持、図の形の安定化、類似度に応じた線の長さ |
-| `app/src/overview.rs`  | コーパス全体の地図（おまけ）。グラフの作成、配置、評価                 |
+| `app/src/layout.rs`    | 可視化手法（`SE` / `MDS` / `CE` / `KK`、論文外の `KKCE` / `SGD` / `TFDP`）、論文外の重なりの除去、縦横比の保持、図の形の安定化、類似度に応じた線の長さ |
+| `app/src/overview.rs`  | コーパス全体の地図（おまけ）。グラフの作成、配置、評価。`SGD` と `TFDP` の計算もここにある |
 | `app/src/topics.rs`    | 地図の話題の自動分けと名前付け                                         |
 | `app/src/study.rs`     | 「追加の検討」タブ。文書以外のグラフの読み込みと配置                   |
 | `app/data/graphs.txt`  | 「追加の検討」タブで使う公開グラフと、作者が公開している配置の採点。出典とライセンスは `app/licenses/tsNET-graphs.txt` |
@@ -67,7 +67,7 @@ client からサーバーへ送るリクエストと、返却されるレスポ�
 | `name`        | string | 必須 | クエリ文書名（例: `1 sample.txt`）。先頭の整数と空白は取り除かれる |
 | `normalText`  | string | 必須 | クエリ文書の原文                                 |
 | `wakachiText` | string | 任意 | 分かち書き済みテキスト。省略時は `normalText` から生成 |
-| `networkType` | string | 必須 | 可視化アルゴリズム（`SE` / `MDS` / `CE` / `KK` / `KKCE`）。`KKCE` は論文外 |
+| `networkType` | string | 必須 | 可視化アルゴリズム（`SE` / `MDS` / `CE` / `KK` / `KKCE` / `SGD` / `TFDP`）。`KKCE`、`SGD`（ストレス最小化法）、`TFDP`（t-FDP）は論文外 |
 | `graphType`   | string | 必須 | グラフ構築アルゴリズム（`MST` / `KNN` / `HML` / `MKNN`）。`MKNN` は論文外 |
 | `searchNum`   | string | 必須 | 検索文書数（`2`〜`1000`。画面では `50` / `100` / `150` / `200`） |
 | `seed`        | number | 任意 | 初期配置の乱数の種                               |

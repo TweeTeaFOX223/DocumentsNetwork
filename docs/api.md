@@ -29,7 +29,7 @@
 | `text`        | string  | （必須） | 検索する文章。単語への分割はサーバーが行う                   |
 | `limit`       | number  | `100`   | 返す文書数の上限（1〜1000）。クエリ文書は数えない            |
 | `includeText` | boolean | `false` | 文書の本文を応答に含める                                     |
-| `layout`      | string  | `"KK"`  | `/graph` だけ。配置方法（`SE` / `MDS` / `CE` / `KK` / `KKCE`）。`KKCE` は論文外 |
+| `layout`      | string  | `"KK"`  | `/graph` だけ。配置方法（`SE` / `MDS` / `CE` / `KK` / `KKCE` / `SGD` / `TFDP`）。`KKCE`、`SGD`（ストレス最小化法）、`TFDP`（t-FDP）は論文外 |
 | `graph`       | string  | `"KNN"` | `/graph` だけ。グラフの種類（`KNN` / `MST` / `HML` / `MKNN`）。`MKNN` は論文外 |
 | `seed`        | number  | なし    | `/graph` だけ。初期配置の乱数の種。同じ値なら同じ配置になる  |
 | `removeOverlaps` | boolean | `false` | `/graph` だけ。配置後にノードの重なりを取り除く（論文外）。半径はクエリ文書を12、ほかを6とする |

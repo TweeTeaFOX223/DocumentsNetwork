@@ -41,7 +41,7 @@ test("使い方を画面の中で読め、外部のページへのリンクは�
     await expect(page.locator('a[href^="http"]')).toHaveCount(0);
 });
 
-test("全設定の実験を最後まで実行し、80通りの結果を保存する", async ({ page }) => {
+test("全設定の実験を最後まで実行し、112通りの結果を保存する", async ({ page }) => {
     test.setTimeout(180_000);
     page.on("dialog", (dialog) => dialog.accept());
     await page.goto("/");
@@ -58,17 +58,17 @@ test("全設定の実験を最後まで実行し、80通りの結果を保存す
     const zip = await JSZip.loadAsync(data);
     const files = Object.values(zip.files).filter((file) => !file.dir);
     const svg = files.filter((file) => file.name.endsWith("/graph.svg"));
-    expect(svg).toHaveLength(80);
-    expect(files.filter((file) => file.name.endsWith("/request-response-log.json"))).toHaveLength(80);
-    expect(svg.every((file) => /^(SE|MDS|CE|KK|KKCE)_(MST|KNN|HML|MKNN)_\d+件_BM25_/.test(file.name))).toBe(true);
+    expect(svg).toHaveLength(112);
+    expect(files.filter((file) => file.name.endsWith("/request-response-log.json"))).toHaveLength(112);
+    expect(svg.every((file) => /^(SE|MDS|CE|KK|KKCE|SGD|TFDP)_(MST|KNN|HML|MKNN)_\d+件_BM25_/.test(file.name))).toBe(true);
     const sample = svg.find((file) => file.name.startsWith("KK_KNN_50件"));
     expect((await sample.async("string")).match(/<circle /g)).toHaveLength(50);
     const [head, ...rows] = (await zip.file("実験の結果.csv").async("string")).trim().split("\r\n");
     expect(head).toContain("文章,配置方法,グラフの種類,検索件数,検索方法");
-    expect(rows).toHaveLength(80);
+    expect(rows).toHaveLength(112);
     expect(rows.every((row) => row.includes(",BM25,"))).toBe(true);
     // 実験の後で保存するSVGには、最後に表示したグラフの条件が付く
-    expect((await readDownload(page, () => page.click("#save-svg-view"))).name).toMatch(/^入力した文章_KKCE_MKNN_200件_BM25_/);
+    expect((await readDownload(page, () => page.click("#save-svg-view"))).name).toMatch(/^入力した文章_TFDP_MKNN_200件_BM25_/);
 });
 
 /** 図の応答を、最初の1件だけサーバーから受け取り、あとは同じ応答を返して、送った内容を window.sentGraphs に残す */
@@ -94,29 +94,29 @@ test("全設定の実験は、ZIPを保存せずに、結果を散布図と表�
     await page.goto("/");
     await page.fill("#query-text", sampleText);
     await page.click("#tab-log");
-    await expect(page.locator("#run-all-combinations")).toHaveText("入力中のクエリ文書で全設定の実験(80通り)を実行してZIP保存");
+    await expect(page.locator("#run-all-combinations")).toHaveText("入力中のクエリ文書で全設定の実験(112通り)を実行してZIP保存");
     await page.uncheck("#experiment-save-zip");
-    await expect(page.locator("#run-all-combinations")).toHaveText("入力中のクエリ文書で全設定の実験(80通り)を実行");
+    await expect(page.locator("#run-all-combinations")).toHaveText("入力中のクエリ文書で全設定の実験(112通り)を実行");
     await page.click("#run-all-combinations");
-    await expect(page.locator("#generation-status")).toHaveText("全設定の実験が完了しました (80/80)", { timeout: 60_000 });
+    await expect(page.locator("#generation-status")).toHaveText("全設定の実験が完了しました (112/112)", { timeout: 60_000 });
     expect(downloads).toEqual([]);
-    await expect(page.locator("#save-all-logs")).toHaveText("すべてのログを保存 (80)");
+    await expect(page.locator("#save-all-logs")).toHaveText("すべてのログを保存 (112)");
 
     const results = page.locator("#experiment-results");
-    await expect(results.locator(".quality-scatter-svg g")).toHaveCount(80);
-    // 値が2種類以上ある設定(配置方法5、グラフの種類4、検索件数4)の平均
-    await expect(results.locator("tbody tr")).toHaveCount(13);
+    await expect(results.locator(".quality-scatter-svg g")).toHaveCount(112);
+    // 値が2種類以上ある設定(配置方法7、グラフの種類4、検索件数4)の平均
+    await expect(results.locator("tbody tr")).toHaveCount(15);
     const { name, data } = await readDownload(page, () => results.getByRole("button", { name: "CSVで保存" }).click());
     expect(name).toMatch(/^実験の結果_/);
-    expect(data.toString("utf8").trim().split("\r\n")).toHaveLength(81);
+    expect(data.toString("utf8").trim().split("\r\n")).toHaveLength(113);
 });
 
-// 7,168通りの実行は、自動テストには重すぎるため行わず、組み合わせの数の表示だけを確かめる
+// 9,216通りの実行は、自動テストには重すぎるため行わず、組み合わせの数の表示だけを確かめる
 test("試す設定を選ぶと、組み合わせの数が変わる", async ({ page }) => {
     await page.goto("/");
     await page.click("#tab-log");
     const button = page.locator("#run-all-combinations");
-    for (const [scope, count] of [["paper", "48"], ["all", "7,168"], ["basic", "80"]]) {
+    for (const [scope, count] of [["paper", "48"], ["all", "9,216"], ["basic", "112"]]) {
         await page.check(`input[name="experiment-scope"][value="${scope}"]`);
         await expect(button).toContainText(`(${count}通り)`);
     }
@@ -187,13 +187,13 @@ test("全設定の実験を途中で中止できる", async ({ page }) => {
     await page.fill("#query-text", sampleText);
     await page.click("#tab-log");
     await page.click("#run-all-combinations");
-    await expect(page.locator("#experiment-progress-message")).toContainText(/進捗: ([5-9]|\d\d)\/80/);
+    await expect(page.locator("#experiment-progress-message")).toContainText(/進捗: ([5-9]|\d\d)\/112/);
     await page.click("#experiment-cancel-button");
     await expect(page.locator("#generation-status")).toHaveText("全設定の実験を中止しました。");
     await expect(page.locator("#generate-button")).toBeEnabled();
     await expect(page.locator("#experiment-progress-popup")).toBeHidden();
     // 中止するまでの結果は、一部だけであることを示して表示する
-    await expect(page.locator("#experiment-results .is-warning")).toContainText("80通りのうち");
+    await expect(page.locator("#experiment-results .is-warning")).toContainText("112通りのうち");
     expect(await page.locator("#experiment-results .quality-scatter-svg g").count()).toBeGreaterThanOrEqual(5);
 });
 

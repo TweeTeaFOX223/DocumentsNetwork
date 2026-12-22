@@ -6,7 +6,9 @@ export const visualLabelMap = {
     MDS: "多次元尺度法(MDS)",
     CE: "クロスエントロピー法(CE)",
     KK: "ばねモデル法(KK)",
-    KKCE: "ばねモデル＋CE混合(KKCE)"
+    KKCE: "ばねモデル＋CE混合(KKCE)",
+    SGD: "ストレス最小化法(SGD)",
+    TFDP: "t-FDP"
 };
 export const graphLabelMap = {
     MST: "最小全域木(MST)",
@@ -14,6 +16,8 @@ export const graphLabelMap = {
     HML: "MST-hML法(HML)",
     MKNN: "相互K近傍＋MST(MKNN)"
 };
+// 論文にない配置方法
+export const extraVisuals = ["KKCE", "SGD", "TFDP"];
 // 線の目標の長さを決められる配置方法。「似ているほど線を短くする」は、これだけで使える
 export const springVisuals = ["KK", "KKCE"];
 export const rankingLabelMap = {

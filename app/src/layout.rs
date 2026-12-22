@@ -1,4 +1,4 @@
-//! 構成グラフのノードを2次元平面に配置する(SE / MDS / CE / KKと、論文にない追加のKKCE)。
+//! 構成グラフのノードを2次元平面に配置する(SE / MDS / CE / KKと、論文にない追加のKKCE / SGD / TFDP)。
 //!
 //! MDS・CE・KKの計算式と計算順序は、元のC版(mds.c / ce.c / kk.c)に合わせている。
 
@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::graph::{path_lengths, Graph};
+use crate::overview::{self, MapLayout};
 use crate::rng::Rng;
 
 pub const WIDTH: f64 = 1600.0;
@@ -49,6 +50,10 @@ pub enum LayoutType {
     Kk,
     /// ばねモデル法にクロスエントロピー法を混ぜた方法(論文にない追加の手法)
     Kkce,
+    /// ストレス最小化法。全組のストレスを確率的勾配降下法で小さくする(論文にない追加の手法)
+    Sgd,
+    /// t-FDP。線で結ばれたノードを引き寄せ、全組を裾の重い関数で反発させる(論文にない追加の手法)
+    Tfdp,
 }
 
 /// 計算した配置を、描画領域に収める方法。
@@ -98,6 +103,8 @@ impl LayoutType {
             "CE" => Some(Self::Ce),
             "KK" => Some(Self::Kk),
             "KKCE" => Some(Self::Kkce),
+            "SGD" => Some(Self::Sgd),
+            "TFDP" => Some(Self::Tfdp),
             _ => None,
         }
     }
@@ -345,12 +352,23 @@ pub fn place(
             LayoutType::Ce => descend(&CrossEntropy::new(graph), &mut rng),
             LayoutType::Kk => descend(&spring, &mut rng),
             LayoutType::Kkce => descend(&spring, &mut rng).map(|p| mix(graph, &spring, p)),
+            LayoutType::Sgd => steady(graph, MapLayout::SparseStress),
+            LayoutType::Tfdp => steady(graph, MapLayout::TFdp),
         };
         if let Some(points) = points.filter(|p| p.iter().flatten().all(|v| v.is_finite())) {
             return fit.apply(points);
         }
     }
     fit.apply(circle(graph.len()))
+}
+
+/// 乱数を使わず、多次元尺度法の配置から計算する手法。
+fn steady(graph: &Graph, kind: MapLayout) -> Option<Vec<Point>> {
+    // 2点以下では、始めに使う多次元尺度法の配置を計算できない
+    if graph.len() < 3 {
+        return Some((0..graph.len()).map(|i| [i as f64, 0.0]).collect());
+    }
+    Some(overview::draw(graph, kind))
 }
 
 /// 検索結果の`rank`番目(0はクエリ文書)のノードの半径。

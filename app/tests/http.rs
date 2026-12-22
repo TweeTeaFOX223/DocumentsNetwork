@@ -203,6 +203,8 @@ async fn 画面用のapiと同じ計算結果になる() {
         ("SE", "KNN", true, true, false),
         ("KK", "KNN", false, false, true),
         ("KKCE", "KNN", true, true, true),
+        ("SGD", "KNN", false, true, false),
+        ("TFDP", "KNN", true, true, true),
     ];
     for (layout, graph, remove, keep, extra) in cases {
         let old = post(

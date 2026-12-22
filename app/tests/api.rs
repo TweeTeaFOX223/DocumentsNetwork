@@ -58,7 +58,7 @@ fn 順位と類似度と貢献の大きい単語を返す() {
 #[test]
 fn すべての手法で座標が描画領域に収まる() {
     let app = app();
-    for network_type in ["SE", "MDS", "CE", "KK", "KKCE"] {
+    for network_type in ["SE", "MDS", "CE", "KK", "KKCE", "SGD", "TFDP"] {
         for graph_type in ["KNN", "MST", "HML", "MKNN"] {
             for (search_num, remove_overlaps, keep_aspect) in [
                 ("2", false, false),
@@ -234,7 +234,7 @@ fn 似ているほど線を短くすると線と順位を変えずに配置だ�
         .unwrap()
     };
     let edges = |r: &GraphResponse| r.edges.iter().map(|e| (e.source_id, e.target_id, e.similarity)).collect::<Vec<_>>();
-    for network_type in ["SE", "MDS", "CE", "KK", "KKCE"] {
+    for network_type in ["SE", "MDS", "CE", "KK", "KKCE", "SGD", "TFDP"] {
         let (paper, weighted) = (generate(network_type, false), generate(network_type, true));
         assert_eq!(edges(&paper), edges(&weighted));
         // 線の目標の長さを決められない配置方法では、何も変わらない

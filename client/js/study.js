@@ -9,8 +9,8 @@ const methods = [
     { code: "KK", name: visualLabelMap.KK, isDefault: true },
     { code: "KKCE", name: visualLabelMap.KKCE, isDefault: true },
     { code: "CE", name: visualLabelMap.CE, isDefault: true },
-    { code: "SGD", name: "ストレス最小化法", isDefault: true },
-    { code: "TFDP", name: "t-FDP", isDefault: true },
+    { code: "SGD", name: visualLabelMap.SGD, isDefault: true },
+    { code: "TFDP", name: visualLabelMap.TFDP, isDefault: true },
     { code: "MDS", name: visualLabelMap.MDS, isDefault: false },
     { code: "SE", name: visualLabelMap.SE, isDefault: false }
 ];

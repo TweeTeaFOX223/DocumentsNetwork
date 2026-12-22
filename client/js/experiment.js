@@ -1,7 +1,7 @@
 // 全設定の実験
 import { createCsvButton, createHeader, createTable } from "./compare.js";
 import { getNetworkOption } from "./conditions.js";
-import { boxNetworkId, connectionErrorMessage, graphLabelMap, rankingLabelMap, springVisuals, visualLabelMap } from "./constants.js";
+import { boxNetworkId, connectionErrorMessage, extraVisuals, graphLabelMap, rankingLabelMap, springVisuals, visualLabelMap } from "./constants.js";
 import { createTextElement, downloadFile, find, getNowTokyoFileStamp, toSafeFileName } from "./dom.js";
 import { buildCurrentGraphSvgSource, getOptionSuffix, setLatestGraphInfo, toCsv } from "./export.js";
 import { setGenerating, setGenerationStatus } from "./generation.js";
@@ -99,7 +99,7 @@ function getCombinations(base, scope)
     const isPaper = scope === "paper";
     const rankings = [...find("#ranking", HTMLSelectElement).options].filter((item) => !item.disabled).map((item) => item.value);
     const choices = {
-        visual: Object.keys(visualLabelMap).filter((visual) => !isPaper || visual !== "KKCE"),
+        visual: Object.keys(visualLabelMap).filter((visual) => !isPaper || !extraVisuals.includes(visual)),
         graph: Object.keys(graphLabelMap).filter((graph) => !isPaper || graph !== "MKNN"),
         search: ["50", "100", "150", "200"],
         ranking: { paper: ["TFIDF"], basic: [base.ranking], all: rankings }[scope],
@@ -126,11 +126,12 @@ export function updateExperimentForm()
     const base = getNetworkOption(getQueryInput());
     const all = getCombinations(base, "all");
     const rankings = new Set(all.map((option) => option.ranking));
+    const visualCount = Object.keys(visualLabelMap).length;
     document.querySelector("#experiment-all-count").textContent = formatCount(all.length);
     document.querySelector("#experiment-plan").textContent = {
         paper: "配置方法4（SE、MDS、CE、KK） × グラフの種類3（MST、KNN、HML） × 検索件数4。検索方法はTF-IDFです。「詳しい設定」で選んでいる論文外の設定と、単語の重みは使いません。",
-        basic: "配置方法5 × グラフの種類4 × 検索件数4。論文外のKKCEとMKNNを含みます。ほかの設定は、「詳しい設定」で選んでいるものをすべてに使います。",
-        all: `配置方法5 × グラフの種類4 × 検索件数4 × 検索方法${rankings.size}（${[...rankings].map((key) => rankingLabelMap[key]).join("、")}） × ` +
+        basic: `配置方法${visualCount} × グラフの種類4 × 検索件数4。論文外のKKCE、SGD、t-FDP、MKNNを含みます。ほかの設定は、「詳しい設定」で選んでいるものをすべてに使います。`,
+        all: `配置方法${visualCount} × グラフの種類4 × 検索件数4 × 検索方法${rankings.size}（${[...rankings].map((key) => rankingLabelMap[key]).join("、")}） × ` +
             `「通常の類似度も使う」「縦横比を保つ」「図の形を安定させる」「配置後に重なりを除去」「色の偏りを減らす」のありとなし${2 ** extraKeys.length}。KKとKKCEでは、「似ているほど線を短くする」のありとなしも試します。` +
             "数が多いため、通信ログには最後に表示した図だけを残します。"
     }[scope];

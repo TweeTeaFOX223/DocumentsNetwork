@@ -78,6 +78,8 @@
                                 <label class="option-item"><input type="radio" name="visual" value="MDS">多次元尺度法(MDS)</label>
                                 <label class="option-item"><input type="radio" name="visual" value="SE">スペクトラル法(SE)</label>
                                 <label class="option-item"><input type="radio" name="visual" value="KKCE">ばねモデル＋CE混合(KKCE) <span class="option-badge is-extra">論文外</span></label>
+                                <label class="option-item"><input type="radio" name="visual" value="SGD">ストレス最小化法(SGD) <span class="option-badge is-extra">論文外</span></label>
+                                <label class="option-item"><input type="radio" name="visual" value="TFDP">t-FDP <span class="option-badge is-extra">論文外</span></label>
                                 <label class="option-item is-separated"><input type="checkbox" id="keep-aspect">縦横比を保つ <span class="option-badge is-extra">論文外</span></label>
                                 <label class="option-item"><input type="checkbox" id="stable-layout">図の形を安定させる <span class="option-badge is-extra">論文外</span></label>
                                 <label class="option-item"><input type="checkbox" id="remove-overlaps">配置後に重なりを除去 <span class="option-badge is-extra">論文外</span></label>
@@ -191,7 +193,7 @@
                             <fieldset class="compare-source">
                                 <legend>試す設定</legend>
                                 <label class="option-item"><input type="radio" name="experiment-scope" value="paper">論文の方法だけ（48通り）</label>
-                                <label class="option-item"><input type="radio" name="experiment-scope" value="basic" checked>配置方法、グラフの種類、検索件数（80通り） <span class="option-badge is-extra">論文外を含む</span></label>
+                                <label class="option-item"><input type="radio" name="experiment-scope" value="basic" checked>配置方法、グラフの種類、検索件数（112通り） <span class="option-badge is-extra">論文外を含む</span></label>
                                 <label class="option-item"><input type="radio" name="experiment-scope" value="all"><span>論文外の設定もすべて（<span id="experiment-all-count"></span>通り）</span> <span class="option-badge is-extra">論文外を含む</span></label>
                                 <p id="experiment-plan" class="experiment-feature-note"></p>
                             </fieldset>
@@ -339,7 +341,7 @@
                         <ul>
                             <li>文書同士が「どの説明語の観点で類似しているか」を類似貢献度ベクトルとして表し、その構造をネットワーク図で可視化します。</li>
                             <li><strong>グラフの種類</strong>では KNN / MST / HML により、どの文書対をエッジで結ぶかを決めます。論文にない追加の選択肢として、相互K近傍＋MST（MKNN）もあります。</li>
-                            <li><strong>配置方法</strong>では SE / MDS / CE / KK により、ノードを 2 次元平面へ配置します。論文にない追加の選択肢として、KK に CE を混ぜた KKCE、配置の縦横比を保つ処理、配置後にノードの重なりを取り除く処理もあります。</li>
+                            <li><strong>配置方法</strong>では SE / MDS / CE / KK により、ノードを 2 次元平面へ配置します。論文にない追加の選択肢として、KK に CE を混ぜた KKCE、グラフ上の距離を保つストレス最小化法（SGD）、つながった文書を近くに集める t-FDP、配置の縦横比を保つ処理、配置後にノードの重なりを取り除く処理もあります。</li>
                             <li>説明語ごとのカテゴリ色、ノード位置、エッジ構造を同時に見ることで、検索結果全体の類似構造と局所的な文書群を把握しやすくしています。</li>
                             <li>可視化品質は <code>cv</code>（エッジ長の変動係数）と <code>on</code>（重なっているノードの組の数）で定量評価し、複数手法の比較も画面上で確認できます。</li>
                         </ul>
