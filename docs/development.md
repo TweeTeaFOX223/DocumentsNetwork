@@ -15,6 +15,7 @@
 | `app/src/samples.rs`   | 公開データの自動取得（`--samples`）                                    |
 | `app/src/latex.rs`     | 論文のLaTeXのソースから本文を取り出す処理                              |
 | `app/src/search.rs`    | TF-IDFによる検索、類似貢献度ベクトルの計算、論文外の検索方法と単語の重み |
+| `app/src/split.rs`     | 論文外の「話題ごとに分けて検索する」で使う、文章を話題に分ける計算     |
 | `app/src/semantic.rs`  | 論文外の「BM25＋意味」で使う、単語の意味のベクトル                     |
 | `app/src/graph.rs`     | グラフ構成法（`KNN` / `MST` / `HML`、論文外の `MKNN`）                 |
 | `app/src/layout.rs`    | 可視化手法（`SE` / `MDS` / `CE` / `KK`、論文外の `KKCE` / `SGD` / `TFDP`）、論文外の重なりの除去、縦横比の保持、図の形の安定化、類似度に応じた線の長さ |
@@ -78,6 +79,7 @@ client からサーバーへ送るリクエストと、返却されるレスポ�
 | `distinctKeywords` | boolean | 任意 | 1つの説明語に偏らないように、図全体の説明語をまとめて選ぶ（論文外）。省略時は `false` |
 | `blendSimilarity` | boolean | 任意 | 線を結ぶときに、通常の類似度も使う（論文外）。省略時は `false` |
 | `weightedEdges` | boolean | 任意 | 似ている文書を結ぶ線ほど短くする（論文外）。`networkType` が `KK` か `KKCE` のときだけ使い、ほかでは無視する。省略時は `false` |
+| `splitTopics` | boolean | 任意 | `normalText` を話題に分け、話題ごとの検索結果を交互に並べる（論文外）。`wakachiText` は、クエリ文書自身の特徴だけに使う。省略時は `false` |
 | `ranking`     | string | 任意 | 検索方法（`TFIDF` / `BM25` / `HYBRID`）。省略時は `TFIDF` |
 | `weights`     | object | 任意 | 単語の重みの倍率（0〜10、100語まで）。省略時はすべて1 |
 | `excludeDocument` | number | 任意 | 検索結果から除く文書の、データ内の順番（1から始まる。ノードの `id` − 1） |
@@ -89,6 +91,7 @@ client からサーバーへ送るリクエストと、返却されるレスポ�
 | `edges`      | array | エッジ配列 |
 | `nodes`      | array | ノード配列 |
 | `seed`       | number | 使用した乱数の種。リクエストに指定すると同じ配置を再現できる |
+| `topics`     | array | クエリ文書を分けた話題。`text` は元の文章のうちその話題の範囲、`words` は内容を表す最大3語。`splitTopics` のときだけ含む |
 | `queryWords` | array | クエリ文書の単語（重みの大きい順に最大20語）。`word` は単語、`share` は重みを変える前の割合（0〜1） |
 
 入力に問題がある場合は、ステータスコード400と `{"error": "理由"}` を返します。
@@ -113,8 +116,9 @@ client からサーバーへ送るリクエストと、返却されるレスポ�
 `nodes` 要素:
 - `category`（number）：説明語のカテゴリー番号（1以上）。同じ番号のノードは同じ説明語グループに属し、同色で描画される
 - `keyword`（string）：そのノードの説明語（例：旅行、CM）。ノードがどのトピックで類似しているかを示す
-- `rank`（number）：クエリ文書との類似度の順位。クエリ文書は0
-- `querySimilarity`（number）：クエリ文書とのコサイン類似度
+- `rank`（number）：クエリ文書との類似度の順位。クエリ文書は0。`splitTopics` のときは、話題ごとの結果を交互に並べた順番
+- `querySimilarity`（number）：クエリ文書とのコサイン類似度。`splitTopics` のときは、`topic` の範囲との類似度
+- `topic`（number）：その文書を見つけた話題の番号（1から始まる）。`splitTopics` のときの、クエリ文書以外のノードだけにある
 - `contributions`（array）：類似度への貢献が大きい単語（最大5語、大きい順）。説明語が上位5語に入らない場合は、5番目の代わりに説明語を入れる。`word` は単語、`share` は `querySimilarity` に占める割合（0〜1）
 - `id`（number）：文書ID。クエリ文書は1、それ以外はデータ内の順番 + 1（3ファイル形式では uid.txt の行番号 + 1）
 - `fileName`（string）：文書の名前（3ファイル形式では uid.txt に記載されたもの）

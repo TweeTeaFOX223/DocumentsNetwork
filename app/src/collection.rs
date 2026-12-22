@@ -18,6 +18,7 @@ use serde_json::Value;
 
 use crate::dataset::Dataset;
 use crate::overview::MapCache;
+use crate::split::Splitter;
 use crate::tokenizer::Tokenizer;
 
 /// `--data`から読み込んだコレクションの名前
@@ -47,6 +48,8 @@ pub struct Collection {
     pub read_only: bool,
     /// 全文書の意味のベクトル。`HYBRID`の検索で最初に使うときに計算する
     pub semantic: OnceLock<Vec<f32>>,
+    /// 話題ごとに分けて検索するための準備。最初に使うときに計算する
+    pub splitter: OnceLock<Splitter>,
 }
 
 impl Collection {
@@ -57,6 +60,7 @@ impl Collection {
             map: MapCache::default(),
             read_only,
             semantic: OnceLock::new(),
+            splitter: OnceLock::new(),
         })
     }
 }

@@ -20,12 +20,17 @@ export interface GraphNode {
     rank: number;
     querySimilarity: number;
     contributions: Contribution[];
+    /** この文書を見つけた話題の番号(1始まり)。話題ごとに検索したときだけある */
+    topic?: number;
     fileName: string;
     title: string;
     cx: number;
     cy: number;
     r: number;
 }
+
+/** クエリ文書を分けた話題の1つ。text を順につなげると、元の文章に戻る */
+export interface Topic { text: string; words: string[] }
 
 /** /api/graph の応答のエッジ */
 export interface GraphEdge {
@@ -42,6 +47,8 @@ export interface GraphResponse {
     nodes: GraphNode[];
     edges: GraphEdge[];
     queryWords: Contribution[];
+    /** 話題ごとに検索したときだけある */
+    topics?: Topic[];
     seed: number;
 }
 
@@ -55,6 +62,7 @@ export interface GraphDocument {
     rank: number;
     querySimilarity: number;
     contributions: Contribution[];
+    topic: number | null;
     plain: string;
     /** 本文の検索で比べるための、表記をそろえた本文 */
     searchable: string;
@@ -77,6 +85,7 @@ export interface NetworkOption {
     distinctKeywords: boolean;
     blendSimilarity: boolean;
     weightedEdges: boolean;
+    splitTopics: boolean;
     ranking: string;
     weights: Record<string, number>;
     excludeDocument: number | null;
@@ -99,6 +108,7 @@ export interface GraphRequest {
     distinctKeywords?: boolean;
     blendSimilarity?: boolean;
     weightedEdges?: boolean;
+    splitTopics?: boolean;
     previous?: PreviousNode[];
     collection?: string;
     ranking?: string;
@@ -150,6 +160,8 @@ export interface Store {
     documents: GraphDocument[];
     graphEdges: GraphEdge[];
     categories: Category[];
+    topics: Topic[];
+    shownTopic: number | null;
     nodeStacks: Map<number, number[]>;
     networkOption: NetworkOption | null;
 

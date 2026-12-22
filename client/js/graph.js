@@ -33,6 +33,8 @@ export function generateComponents(knnDatas)
     store.searchText = "";
     find("#graph-search", HTMLInputElement).value = "";
     document.querySelector("#graph-search-count").textContent = "";
+    store.topics = knnDatas.topics ?? [];
+    store.shownTopic = null;
     store.queryWords = knnDatas.queryWords;
     renderWordWeights();
     generateCategories(knnDatas.nodes); // ノードの要素にカテゴリー情報が存在する
@@ -184,6 +186,7 @@ function generateNodes(attributeNodes)
             rank    : attributeNode.rank,
             querySimilarity: attributeNode.querySimilarity,
             contributions: attributeNode.contributions,
+            topic   : attributeNode.topic ?? null,
             plain   : docText,
             searchable: normalizeForSearch(docText),
             text    : highlightWord(docText, store.categories)

@@ -109,6 +109,38 @@
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
 }
+.topic-filter {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0 0 8px 0;
+}
+.topic-filter [aria-pressed="true"] {
+    border-color: var(--accent);
+    background: var(--selected);
+    color: var(--accent-dark);
+    font-weight: 700;
+}
+.topic-badge {
+    flex: 0 0 auto;
+    margin-right: 6px;
+    padding: 1px 6px;
+    border: 1px solid var(--border-strong);
+    border-radius: 3px;
+    background: var(--surface-sub);
+    color: var(--text-sub);
+    font-size: 12px;
+    white-space: nowrap;
+}
+.topic-title {
+    margin: 12px 0 0 0;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+}
+.topic-title + .doc-text {
+    margin-top: 4px;
+}
 .neighbor-keyword {
     flex: 0 0 auto;
     max-width: 8em;

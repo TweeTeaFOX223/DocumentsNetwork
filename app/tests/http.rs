@@ -243,6 +243,51 @@ async fn 画面用のapiと同じ計算結果になる() {
     }
 }
 
+/// 前半は動物、後半はスマートフォンの話。
+fn two_topics() -> (String, String) {
+    let animals = "犬が公園で走る。猫が公園で鳴く。馬が公園で眠る。牛が公園で食べる。鳥が公園で走る。".repeat(2);
+    let phones = "smart phoneの記事。".repeat(12);
+    (animals, phones)
+}
+
+#[tokio::test]
+async fn 話題ごとに分けて検索できる() {
+    let (animals, phones) = two_topics();
+    let text = format!("{animals}{phones}");
+    let search = post("/api/v1/search", json!({ "text": text, "limit": 9, "splitTopics": true })).await;
+    assert_eq!(search.status, 200, "{}", search.body);
+    let texts: Vec<_> = search.body["topics"].as_array().unwrap().iter().map(|t| t["text"].as_str().unwrap()).collect();
+    assert_eq!(texts, [animals.as_str(), phones.as_str()]);
+    assert_eq!(search.body["topics"][1]["words"].as_array().unwrap().len(), 3);
+    let results = search.body["results"].as_array().unwrap();
+    let topics: Vec<_> = results.iter().map(|r| r["topic"].as_u64().unwrap()).collect();
+    assert_eq!(topics, [1, 2, 1, 2, 1, 2, 1, 2, 1]);
+    // 動物の文書は1から20番、スマートフォンの文書は21から40番
+    assert!(results.iter().all(|r| (r["id"].as_u64().unwrap() > 20) == (r["topic"] == 2)));
+
+    // 画面用のAPIとグラフも、同じ文書を同じ順番で返す
+    let ids = |list: &Value| list.as_array().unwrap().iter().map(|n| n["id"].as_u64().unwrap()).collect::<Vec<_>>();
+    let graph = post("/api/v1/graph", json!({ "text": text, "limit": 9, "splitTopics": true })).await;
+    assert_eq!((ids(&graph.body["results"]), &graph.body["topics"]), (ids(&search.body["results"]), &search.body["topics"]));
+    let screen = json!({
+        "name": "1 a.txt", "normalText": text, "networkType": "KK", "graphType": "KNN", "searchNum": "10", "splitTopics": true
+    });
+    let screen = post("/api/graph", screen).await;
+    assert_eq!(screen.body["topics"], search.body["topics"]);
+    // 画面用のAPIでは、1がクエリ文書を表す
+    let own: Vec<_> = ids(&search.body["results"]).into_iter().map(|id| id + 1).collect();
+    assert_eq!(ids(&screen.body["nodes"])[1..], own);
+    assert!(screen.body["nodes"][0].get("topic").is_none());
+    assert_eq!(screen.body["nodes"][2]["topic"], 2);
+
+    // 話題が1つなら、分けない検索と同じ文書になる
+    let split = post("/api/v1/search", json!({ "text": animals, "splitTopics": true })).await;
+    let plain = post("/api/v1/search", json!({ "text": animals })).await;
+    assert_eq!(split.body["topics"].as_array().unwrap().len(), 1);
+    assert_eq!(ids(&split.body["results"]), ids(&plain.body["results"]));
+    assert!(plain.body.get("topics").is_none() && plain.body["results"][0].get("topic").is_none());
+}
+
 #[tokio::test]
 async fn 誤ったリクエストは種類の分かるエラーになる() {
     for body in [
@@ -429,9 +474,11 @@ async fn 仕様書と実際の応答が一致する() {
         assert_eq!(*security, json!([{}, { "writeToken": [] }]), "{method}");
     }
     for path in ["/api/v1/search", "/api/v1/graph"] {
-        let body = json!({ "text": "犬が走る", "includeText": true });
-        let reply = post(path, body).await;
-        assert_matches(&document, &response("post", path, "200", json_type), &reply.body, path);
+        for split in [false, true] {
+            let body = json!({ "text": "犬が走る", "includeText": true, "splitTopics": split });
+            let reply = post(path, body).await;
+            assert_matches(&document, &response("post", path, "200", json_type), &reply.body, path);
+        }
         let error = post(path, json!({})).await;
         let schema = response("post", path, "4XX", "application/problem+json");
         assert_matches(&document, &schema, &error.body, "problem");

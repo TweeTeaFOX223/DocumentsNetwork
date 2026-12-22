@@ -5,7 +5,7 @@ import { bindTabs, copyTextToClipboard, createTextElement, find } from "./dom.js
 import { setupDocRatioSplitter } from "./layout.js";
 import { closeStackPopover } from "./overlay.js";
 import { loadQuery, maxTrailLength, submitQuery } from "./query.js";
-import { findDocument, getNeighbors, getSearchMatches, selectNode } from "./selection.js";
+import { clearGraphHighlight, findDocument, getNeighbors, getSearchMatches, selectNode } from "./selection.js";
 import { store } from "./store.js";
 
 /* 文書内容に出現する説明語を配色する関数 */
@@ -100,6 +100,7 @@ export function createDocumentList(items)
         dot.setAttribute("data-base-color", doc.color);
         dot.style.setProperty("--category-color", toSaturatedColor(doc.color, store.categorySaturationPercent));
         if (showRank) button.append(createTextElement("span", "neighbor-rank", doc.rank || ""));
+        if (store.topics.length > 1 && doc.topic) button.append(createTextElement("span", "topic-badge", `話題${doc.topic}`));
         button.append(
             dot,
             createTextElement("span", "neighbor-keyword", doc.isQuery ? "クエリ文書" : doc.keyword),
@@ -179,7 +180,42 @@ function createSimilarSearchButton(doc)
     return button;
 }
 
-/* 検索結果を、クエリ文書との類似度の順位で並べる関数 */
+/* 話題の見出しを作る関数。話題を表す単語がなければ、番号だけにする */
+function getTopicLabel(topic, number)
+{
+    return `話題${number}${topic.words.length > 0 ? `（${topic.words.join("・")}）` : ""}`;
+}
+
+/* 話題ごとに検索したときの、判定の説明と、一覧と図を話題で絞り込むボタンを作る関数 */
+function createTopicFilter()
+{
+    if (store.topics.length === 0) return [];
+    if (store.topics.length === 1) {
+        return [createTextElement("p", "doc-list-note", "話題は1つと判定したため、文章を分けずに検索しました。")];
+    }
+    const group = createTextElement("div", "topic-filter", "");
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", "話題での絞り込み");
+    [null, ...store.topics.map((topic, index) => index + 1)].forEach((number) => {
+        const label = number === null ? "すべて" : getTopicLabel(store.topics[number - 1], number);
+        const button = createTextElement("button", "sub-button", label);
+        button.type = "button";
+        button.dataset.topic = String(number ?? "");
+        button.setAttribute("aria-pressed", String(store.shownTopic === number));
+        button.addEventListener("click", () => {
+            store.shownTopic = number;
+            renderResultList();
+            clearGraphHighlight();
+            if (store.searchText) document.querySelector("#graph-search-count").textContent = `${getSearchMatches().length}件`;
+            // 一覧と一緒にボタンも作り直されるため、同じボタンに移す
+            document.querySelector(`.topic-filter [data-topic="${number ?? ""}"]`).focus({ preventScroll: true });
+        });
+        group.append(button);
+    });
+    return [group];
+}
+
+/* 検索結果を、順位の順に並べる関数 */
 export function renderResultList()
 {
     const panel = document.querySelector("#doc-panel-results");
@@ -195,7 +231,10 @@ export function renderResultList()
     panel.replaceChildren(
         createTextElement("p", "doc-list-title", store.searchText
             ? `検索欄の文字を含む文書 ${matches.length}件`
-            : `${matches.length}件（クエリ文書との類似度順）`),
+            : `${matches.length}件（${store.topics.length < 2 ? "クエリ文書との類似度順"
+                : store.shownTopic === null ? `${store.topics.length}個の話題の検索結果を交互に並べた順`
+                    : `話題${store.shownTopic}の文章との類似度順`}）`),
+        ...createTopicFilter(),
         createTextElement("p", "doc-list-note", "グラフのノードか、下の文書を選ぶと内容を表示します。グラフでは矢印キーでも選べます。"),
         createDocumentList(matches.map((doc) => ({
             doc, similarity: doc.querySimilarity, showRank: true, snippet: getSnippet(doc)
@@ -215,7 +254,7 @@ export function renderSelectedDocument(doc)
         createDocumentPanelHeader(doc.isQuery ? "クエリ文書" : "選択中", doc),
         createTextElement("p", "doc-rank", doc.isQuery
             ? "クエリ文書自身です"
-            : `${doc.rank}位 ・ クエリ文書との類似度 ${doc.querySimilarity.toFixed(3)}`),
+            : `${doc.rank}位 ・ ${store.topics.length > 1 ? `話題${doc.topic}の文章` : "クエリ文書"}との類似度 ${doc.querySimilarity.toFixed(3)}`),
         ...(doc.isQuery ? [] : [createSimilarSearchButton(doc)]),
         createContributionSection(doc),
         text
@@ -251,7 +290,16 @@ export function generateDocumentDetail()
     const queryDoc = store.documents.find((doc) => doc.isQuery);
     const queryPanel = boxDocumentDetail.querySelector("#template-query-document");
     queryPanel.prepend(createDocumentPanelHeader("クエリ文書", queryDoc));
-    queryPanel.querySelector(".doc-text").innerHTML = queryDoc.text;
+    const queryText = queryPanel.querySelector(".doc-text");
+    if (store.topics.length > 1) {
+        queryText.replaceWith(...store.topics.flatMap((topic, index) => {
+            const text = createTextElement("p", "doc-text", "");
+            text.innerHTML = highlightWord(topic.text, store.categories);
+            return [createTextElement("h4", "topic-title", getTopicLabel(topic, index + 1)), text];
+        }));
+    } else {
+        queryText.innerHTML = queryDoc.text;
+    }
 
     const selectTab = bindTabs([...boxDocumentDetail.querySelectorAll(".doc-tab")]);
     store.selectDocTab = (name) => selectTab(document.querySelector(`#doc-tab-${name}`));

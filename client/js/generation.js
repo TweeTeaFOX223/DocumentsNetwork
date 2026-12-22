@@ -79,6 +79,7 @@ export function updateFormState()
         option.graph,
         `${option.search}件`,
         ...(option.ranking === "TFIDF" ? [] : [rankingLabelMap[option.ranking]]),
+        ...(option.splitTopics ? ["話題ごとに検索"] : []),
         ...(option.blendSimilarity ? ["通常の類似度も使う"] : []),
         ...(option.weightedEdges ? ["似ているほど線を短くする"] : []),
         ...(option.distinctKeywords ? ["色の偏りを減らす"] : []),
@@ -184,8 +185,9 @@ export async function handleFormSubmit(event)
         const blendLabel = store.networkOption.blendSimilarity ? "・「通常の類似度も使う」" : "";
         const weightedLabel = store.networkOption.weightedEdges ? "・「似ているほど線を短くする」" : "";
         const rankingLabel = store.networkOption.ranking === "TFIDF" ? "" : `・「${rankingLabelMap[store.networkOption.ranking]}」`;
+        const topicLabel = store.networkOption.splitTopics ? `・「話題ごとに検索（${store.topics.length}個）」` : "";
         const weightLabel = store.wordWeights.size > 0 ? `・「${store.wordWeights.size}語の重みを変更」` : "";
-        setGenerationStatus(`「${query.name}」・「${visualLabel}」・「${graphLabel}」・「${store.networkOption.search}件」${overlapLabel}${aspectLabel}${stableLabel}${distinctLabel}${blendLabel}${weightedLabel}${rankingLabel}${weightLabel}のグラフを「${generationSec}秒」で生成済み` +
+        setGenerationStatus(`「${query.name}」・「${visualLabel}」・「${graphLabel}」・「${store.networkOption.search}件」${overlapLabel}${aspectLabel}${stableLabel}${distinctLabel}${blendLabel}${weightedLabel}${rankingLabel}${topicLabel}${weightLabel}のグラフを「${generationSec}秒」で生成済み` +
             (isTextInUrl ? "" : `（文章が${maxUrlTextLength.toLocaleString("ja-JP")}文字を超えるため、URLに残したのは設定だけです）`));
         updateLogGeneration(result.logRecord, {
             fileName: query.name,
@@ -199,6 +201,7 @@ export async function handleFormSubmit(event)
             blendSimilarity: store.networkOption.blendSimilarity,
             weightedEdges: store.networkOption.weightedEdges,
             ranking: store.networkOption.ranking,
+            splitTopics: store.networkOption.splitTopics,
             elapsedMs: Math.round(generationMs),
             elapsedSeconds: Number(generationSec)
         });

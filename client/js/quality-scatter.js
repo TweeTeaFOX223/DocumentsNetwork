@@ -10,6 +10,7 @@ export const settingList = [
     { key: "graph", name: "グラフの種類", labels: graphLabelMap },
     { key: "search", name: "検索件数", labels: { 50: "50件", 100: "100件", 150: "150件", 200: "200件" } },
     { key: "ranking", name: "検索方法", labels: rankingLabelMap },
+    { key: "splitTopics", name: "話題ごとに分けて検索する", labels: onOffLabels },
     { key: "blendSimilarity", name: "通常の類似度も使う", labels: onOffLabels },
     { key: "weightedEdges", name: "似ているほど線を短くする", labels: onOffLabels },
     { key: "keepAspect", name: "縦横比を保つ", labels: onOffLabels },

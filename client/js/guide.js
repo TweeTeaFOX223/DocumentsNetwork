@@ -32,10 +32,10 @@ sequenceDiagram
     D->>D: 0_data を読み込み、<br/>索引を作成
 
     Note over U,D: グラフの生成
-    U->>C: クエリ文書を入力し、必要なら設定(配置方法・グラフの種類・検索方法・検索件数・説明語の選び方・線の結び方・線の長さ・縦横比・図の形の安定・重なりの除去)を選択
+    U->>C: クエリ文書を入力し、必要なら設定(配置方法・グラフの種類・検索方法・話題ごとの検索・検索件数・説明語の選び方・線の結び方・線の長さ・縦横比・図の形の安定・重なりの除去)を選択
     C->>M: text(クエリ文書の原文)
     M-->>C: wakachiSentence(単語に分けた文章)
-    C->>A: name / normalText / wakachiText / networkType / graphType / searchNum / removeOverlaps<br/>(変えたときだけ) ranking / weights / keepAspect / stableLayout / distinctKeywords / blendSimilarity / weightedEdges / previous / excludeDocument / collection
+    C->>A: name / normalText / wakachiText / networkType / graphType / searchNum / removeOverlaps<br/>(変えたときだけ) ranking / weights / keepAspect / stableLayout / distinctKeywords / blendSimilarity / weightedEdges / splitTopics / previous / excludeDocument / collection
     A->>D: 単語に分けたクエリ文書・検索件数・検索方法・単語の重み・除く文書
     D->>D: 類似文書を検索し、<br/>類似貢献度を計算
     D-->>A: 類似文書・類似度・類似貢献度

@@ -92,10 +92,12 @@ export function saveResultsCsv()
         alert("保存できる検索結果がありません。");
         return;
     }
+    const hasTopics = store.topics.length > 0;
     const rows = [
-        ["順位", "文書名", "類似度", "説明語", "似ている理由になった単語"],
+        ["順位", ...(hasTopics ? ["話題"] : []), "文書名", "類似度", "説明語", "似ている理由になった単語"],
         ...results.map((doc) => [
             doc.rank,
+            ...(hasTopics ? [doc.topic] : []),
             doc.name,
             Number(doc.querySimilarity.toFixed(6)),
             doc.keyword,
@@ -130,6 +132,7 @@ export function getOptionSuffix(option)
         option.distinctKeywords ? "_色の偏り減" : "",
         option.blendSimilarity ? "_通常の類似度も使用" : "",
         option.weightedEdges ? "_似ている線を短く" : "",
+        option.splitTopics ? "_話題ごとに検索" : "",
         option.ranking === "TFIDF" ? "" : `_${rankingLabelMap[option.ranking]}`,
         Object.keys(option.weights).length > 0 ? "_重み変更" : ""
     ].join("");

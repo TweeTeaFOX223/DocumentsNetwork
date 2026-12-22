@@ -28,13 +28,14 @@ export function normalizeForSearch(text)
     return text.normalize("NFKC").toLowerCase();
 }
 
-/* 検索欄の文字を含む文書を返す関数。クエリ文書は除く */
+/* 一覧に出す文書を返す関数。検索欄の文字と、選んだ話題で絞り込む。クエリ文書は除く */
 export function getSearchMatches()
 {
-    return store.documents.filter((doc) => !doc.isQuery && doc.searchable.includes(store.searchText));
+    return store.documents.filter((doc) => !doc.isQuery && doc.searchable.includes(store.searchText)
+        && (store.shownTopic === null || doc.topic === store.shownTopic));
 }
 
-/* 強調する文書のidを返す関数。強調しないときはnullを返す。選択、凡例、検索の順に優先する */
+/* 強調する文書のidを返す関数。強調しないときはnullを返す。選択、凡例、検索と話題の順に優先する */
 export function getActiveIds()
 {
     let ids = [];
@@ -42,7 +43,7 @@ export function getActiveIds()
         ids = [store.selectedNodeId, ...getNeighbors(store.selectedNodeId).map((neighbor) => neighbor.id)];
     } else if (store.highlightedKeyword !== null) {
         ids = store.documents.filter((doc) => doc.keyword === store.highlightedKeyword).map((doc) => doc.id);
-    } else if (store.searchText) {
+    } else if (store.searchText || store.shownTopic !== null) {
         ids = getSearchMatches().map((doc) => doc.id);
     }
     return ids.length > 0 ? new Set(ids) : null;

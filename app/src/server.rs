@@ -24,6 +24,7 @@ use crate::overview::{self, Labels, MapLayout};
 use crate::samples::Samples;
 use crate::search::{cosine, Hit, Options, Ranking, SearchResult, Vector};
 use crate::semantic::{Embedding, Semantic};
+use crate::split::Splitter;
 use crate::study;
 use crate::tokenizer::Tokenizer;
 use crate::validation::thousands;
@@ -37,6 +38,10 @@ const MAX_WEIGHTS: usize = 100;
 const MAX_WEIGHT: f64 = 10.0;
 /// 貢献度の集まり方と一緒に返す単語の数
 const CONCENTRATION_WORDS: usize = 10;
+/// 話題の内容を表す単語として返す数
+const TOPIC_WORDS: usize = 3;
+/// 話題の内容を表す単語の、望ましい長さの上限(文字数)。読点で並べたカタカナ語は、1語につながることがある
+const TOPIC_WORD_LENGTH: usize = 10;
 /// 似ている文書がないときの説明
 const NO_SIMILAR_DOCUMENTS: &str = "クエリ文書と共通する単語を持つ文書が見つかりませんでした。";
 
@@ -76,6 +81,8 @@ pub struct Conditions {
     pub distinct_keywords: bool,
     /// 線を結ぶときに、通常の類似度も使う
     pub blend_similarity: bool,
+    /// 話題に分けて検索する文章。`None`なら分けない
+    pub split_text: Option<String>,
 }
 
 /// 接続の制限。
@@ -134,6 +141,10 @@ pub struct GraphRequest {
     /// 似ている文書を結ぶ線ほど短くするかどうか(論文にない追加の処理)。`KK`と`KKCE`だけで使う
     #[serde(default)]
     pub weighted_edges: bool,
+    /// クエリ文書を話題に分け、話題ごとの検索結果を交互に並べるかどうか(論文にない追加の処理)。
+    /// 分けるときは、`wakachiText`ではなく`normalText`を使う
+    #[serde(default)]
+    pub split_topics: bool,
     /// 検索対象のコレクション。省略時は`default`
     #[serde(default)]
     pub collection: Option<String>,
@@ -164,6 +175,9 @@ pub struct GraphResponse {
     pub nodes: Vec<Node>,
     /// クエリ文書の単語と、重みに占める割合。大きい順に最大20語。`weights`を反映する前の値
     pub query_words: Vec<Contribution>,
+    /// クエリ文書を分けた話題。文章に出てくる順に並ぶ。`splitTopics`のときだけ含む
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub topics: Vec<TopicPart>,
     /// 実際に使った乱数の種。リクエストの`seed`に指定すると同じ配置を再現できる
     pub seed: u32,
 }
@@ -193,6 +207,9 @@ pub struct Node {
     pub query_similarity: f64,
     /// 類似度への貢献が大きい単語。大きい順に最大5語
     pub contributions: Vec<Contribution>,
+    /// この文書を見つけた話題の番号(1始まり)。`splitTopics`のときの、検索対象の文書だけにある
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub topic: Option<usize>,
     /// クエリ文書は1、検索対象の文書は「行番号 + 1」
     pub id: usize,
     pub file_name: String,
@@ -222,6 +239,15 @@ impl Contribution {
             .map(|(word, share)| Self { word: word.clone(), share: *share })
             .collect()
     }
+}
+
+/// クエリ文書を分けた話題の1つ。
+#[derive(Serialize, ToSchema)]
+pub struct TopicPart {
+    /// 元の文章のうち、この話題の範囲。順につなげると元の文章に戻る
+    pub text: String,
+    /// 話題の内容を表す単語。重みの大きい順に最大3語
+    pub words: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -616,7 +642,7 @@ impl App {
         limit: usize,
         conditions: Conditions,
     ) -> Result<SearchResult, String> {
-        let Conditions { ranking, weights, exclude, distinct_keywords, blend_similarity } = conditions;
+        let Conditions { ranking, weights, exclude, distinct_keywords, blend_similarity, split_text } = conditions;
         if weights.len() > MAX_WEIGHTS {
             return Err(format!("weightsに指定できる単語は{MAX_WEIGHTS}個までです。"));
         }
@@ -634,7 +660,24 @@ impl App {
             _ => None,
         };
         let options = Options { ranking, weights, exclude, distinct_keywords, blend_similarity, semantic };
-        Ok(index.search_with(words, limit, &options))
+        let Some(text) = split_text else {
+            return Ok(index.search_with(words, limit, &options));
+        };
+        let splitter = collection.splitter.get_or_init(|| Splitter::new(index));
+        let topics = splitter.split(&collection.dataset, &self.tokenizer, &text, exclude)?;
+        Ok(index.search_topics(words, topics, limit, &options))
+    }
+
+    /// 話題の範囲と、内容を表す単語。長すぎない名詞か英単語を優先して選ぶ。
+    pub fn topic_parts(&self, result: &SearchResult) -> Vec<TopicPart> {
+        let part = |(topic, words): &(crate::split::Topic, Vec<(String, f64)>)| {
+            let mut words: Vec<&String> = words.iter().map(|(word, _)| word).collect();
+            words.sort_by_key(|word| {
+                !self.tokenizer.is_topic_word(word) || word.chars().count() > TOPIC_WORD_LENGTH
+            });
+            TopicPart { text: topic.text.clone(), words: words.into_iter().take(TOPIC_WORDS).cloned().collect() }
+        };
+        result.topics.iter().map(part).collect()
     }
 
     /// 検索結果からグラフを作り、座標を計算する。`previous`は、前の図での各文書の位置。
@@ -714,6 +757,7 @@ impl App {
             exclude,
             distinct_keywords: request.distinct_keywords,
             blend_similarity: request.blend_similarity,
+            split_text: request.split_topics.then(|| request.normal_text.clone()),
         };
         let result = self.search(&collection, &wakachi, limit, conditions).map_err(BadRequest)?;
         if result.hits.len() < 2 {
@@ -754,6 +798,7 @@ impl App {
                     rank: i,
                     query_similarity: hit.similarity,
                     contributions: Contribution::list(hit),
+                    topic: hit.topic.map(|topic| topic + 1),
                     id,
                     file_name: file_name.clone(),
                     title: title.clone(),
@@ -782,6 +827,7 @@ impl App {
             edges,
             nodes,
             query_words: Contribution::of(&result.query_words),
+            topics: self.topic_parts(&result),
             seed: placement.seed,
         })
     }

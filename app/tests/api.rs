@@ -21,6 +21,7 @@ fn request(text: &str) -> GraphRequest {
         distinct_keywords: false,
         blend_similarity: false,
         weighted_edges: false,
+        split_topics: false,
         collection: None,
         ranking: None,
         weights: Default::default(),

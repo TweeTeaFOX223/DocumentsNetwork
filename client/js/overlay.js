@@ -219,7 +219,7 @@ export function setupTooltip(boxNetwork, boxSVG)
         tooltip.append(
             createTextElement("div", "graph-tooltip-title", doc.isQuery
                 ? "クエリ文書"
-                : `${doc.keyword} ・ ${doc.rank}位 ・ 類似度 ${doc.querySimilarity.toFixed(3)}`),
+                : `${store.topics.length > 1 ? `話題${doc.topic} ・ ` : ""}${doc.keyword} ・ ${doc.rank}位 ・ 類似度 ${doc.querySimilarity.toFixed(3)}`),
             createTextElement("div", "", body.length > 60 ? `${body.slice(0, 60)}…` : body)
         );
         const stack = store.nodeStacks.get(doc.id);

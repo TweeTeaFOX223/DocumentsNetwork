@@ -106,6 +106,10 @@
                                 <option value="HYBRID" disabled>BM25＋意味（論文外）</option>
                             </select>
                             <p id="ranking-note" class="option-note" hidden></p>
+                            <div class="option-list">
+                                <label class="option-item"><input type="checkbox" id="split-topics">話題ごとに分けて検索する <span class="option-badge is-extra">論文外</span></label>
+                            </div>
+                            <p class="option-note">文章に複数の話題があるとき、話題ごとに検索し、結果を1件ずつ交互に並べます。一部の話題の文書だけに偏るのを防げます。</p>
                         </div>
                         <fieldset class="option-group">
                             <legend class="form-heading">説明語（丸の色）</legend>
@@ -292,7 +296,7 @@
                     <dl class="usage-list">
                         <dt>配置方法</dt><dd>丸をどこに置くかの計算方法。生成のたびに図の形が変わるのを防ぐには、「図の形を安定させる」を選びます。条件を変えたときも、同じ文書が近い位置に残りやすくなります。文書同士がどれくらい似ているかを線の長さで見分けるには、「似ているほど線を短くする」を選びます。</dd>
                         <dt>グラフの種類</dt><dd>どの文書同士を線で結ぶかの決め方。線をたどって関連する文書を探すときは、「通常の類似度も使う」を試してください。</dd>
-                        <dt>検索方法</dt><dd>似ている文書の順位の計算方法。</dd>
+                        <dt>検索方法</dt><dd>似ている文書の順位の計算方法。複数の話題を含む文章では、「話題ごとに分けて検索する」を試してください。話題の数と境目は、自動で決まります。</dd>
                         <dt>説明語</dt><dd>丸の色を決める単語の選び方。ほとんどの丸が同じ色になるときは、「色の偏りを減らす」を試してください。</dd>
                         <dt>検索件数</dt><dd>図に表示する文書の数。入力した文章も1件と数えます。</dd>
                     </dl>
@@ -330,7 +334,7 @@
                             <li><strong>画面（ブラウザ）</strong>: クエリ文書の入力、設定の選択、ネットワーク図の表示、本文の検索、似ている理由の表示、通信ログの記録、品質の評価を行います。</li>
                             <li><strong>分かち書き（<code>/api/wakachi</code>）</strong>: クエリ文書を前処理し、内蔵の IPADIC 辞書で単語に分けます。</li>
                             <li><strong>グラフ生成（<code>/api/graph</code>）</strong>: 索引で見つけた類似文書から構成グラフを作り、座標を計算して JSON で返します。</li>
-                            <li><strong>索引</strong>: 起動時に <code>0_data</code> のデータ（フォルダ形式、CSV形式、<code>uid.txt</code>・<code>doc.txt</code>・<code>wakachi.txt</code> の3ファイル形式）を読み込んで検証し、索引を作ってメモリ上に保持します。類似文書の検索と、類似貢献度の計算を行います。分かち書きがなければ、内蔵の解析器で本文から生成します。検証の結果は、画面右上の「データ」に表示します。<code>/api/v1/collections</code> でデータを名前付きで登録すると（コレクション）、<code>0_collections</code> に保存し、「データ」で検索対象を切り替えられます。</li>
+                            <li><strong>索引</strong>: 起動時に <code>0_data</code> のデータ（フォルダ形式、CSV形式、<code>uid.txt</code>・<code>doc.txt</code>・<code>wakachi.txt</code> の3ファイル形式）を読み込んで検証し、索引を作ってメモリ上に保持します。類似文書の検索と、類似貢献度の計算を行います。「話題ごとに分けて検索する」を選ぶと、クエリ文書を話題に分ける計算も行います。分かち書きがなければ、内蔵の解析器で本文から生成します。検証の結果は、画面右上の「データ」に表示します。<code>/api/v1/collections</code> でデータを名前付きで登録すると（コレクション）、<code>0_collections</code> に保存し、「データ」で検索対象を切り替えられます。</li>
                             <li><strong>単語の集まり方の比較（<code>/api/concentration</code>）</strong>: 「手法の比較」で、類似貢献度と比較法の累積を計算します。配置方法の比較には、グラフ生成と同じ <code>/api/graph</code> を使います。</li>
                             <li><strong>外部アプリ向けのAPI（<code>/api/v1</code>）</strong>: 同じ索引と計算を、ほかのアプリから使うための入口です。この画面では使いません。分かち書きもまとめて行うため、1回の呼び出しで結果が返ります。</li>
                             <li><strong>コーパス全体の地図（<code>/map.html</code>、おまけ）</strong>: 検索対象の全文書を1枚に配置する別の画面です。研究の手法と評価（<code>cv</code>、<code>on</code>）は使いません。地図は最初に開いたときに計算し、サーバーを止めるか、そのコレクションがメモリから外れるまで保持します。</li>

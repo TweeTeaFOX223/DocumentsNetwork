@@ -25,7 +25,7 @@ use crate::dataset::{self, Dataset};
 use crate::graph::GraphType;
 use crate::layout::{Fit, LayoutType, Style, HEIGHT, WIDTH};
 use crate::search::{Hit, Ranking, SearchResult};
-use crate::server::{App, Conditions, Contribution};
+use crate::server::{App, Conditions, Contribution, TopicPart};
 use crate::validation::Report;
 
 /// 返す文書数の上限
@@ -109,6 +109,11 @@ struct SearchRequest {
     #[serde(default)]
     #[schema(default = false)]
     distinct_keywords: bool,
+    /// 文章を話題に分け、話題ごとの検索結果を1件ずつ交互に並べるかどうか(論文にない追加の処理)。
+    /// 話題の数は、文章と検索対象から自動で決まる。コレクションで最初に使うときは、準備に数秒かかることがある
+    #[serde(default)]
+    #[schema(default = false)]
+    split_topics: bool,
 }
 
 /// グラフの条件。`text`以外を省略すると、推奨の設定になる。
@@ -174,6 +179,11 @@ struct GraphRequest {
     #[serde(default)]
     #[schema(default = false)]
     weighted_edges: bool,
+    /// 文章を話題に分け、話題ごとの検索結果を1件ずつ交互に並べるかどうか(論文にない追加の処理)。
+    /// 話題の数は、文章と検索対象から自動で決まる。コレクションで最初に使うときは、準備に数秒かかることがある
+    #[serde(default)]
+    #[schema(default = false)]
+    split_topics: bool,
 }
 
 /// 登録するデータ(JSONの場合)。
@@ -235,8 +245,12 @@ fn default_limit() -> usize {
 #[derive(Serialize, ToSchema)]
 struct SearchResponse {
     query: Query,
-    /// 似ている文書。類似度の高い順に並ぶ。見つからなければ空になる
+    /// 似ている文書。類似度の高い順に並ぶ。見つからなければ空になる。
+    /// `splitTopics`が`true`のときは、話題ごとの検索結果を交互に並べた順になる
     results: Vec<Document>,
+    /// 文章を分けた話題。文章に出てくる順に並ぶ。`splitTopics`が`true`のときだけ含む
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    topics: Vec<TopicPart>,
 }
 
 /// 検索した文章の特徴。
@@ -253,13 +267,17 @@ struct Query {
 struct Document {
     /// 文書の番号。検索対象のデータ内の順番(1から始まる)。3ファイル形式では`doc.txt`の行番号
     id: usize,
-    /// 類似度の順位(1から始まる)
+    /// 順位(1から始まる)。`splitTopics`が`false`なら、類似度の高い順
     rank: usize,
     /// 文書名
     name: String,
     /// 検索した文章との類似度(0より大きく1以下)。`TFIDF`ではコサイン類似度。
-    /// 計算方法が違う結果同士の値は比べられない
+    /// 計算方法が違う結果同士の値は比べられない。`topic`があるときは、その話題の範囲との類似度
     similarity: f64,
+    /// この文書を見つけた話題の番号(`topics`での順番。1から始まる)。`splitTopics`が`true`のときだけ含む
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    topic: Option<usize>,
     /// 説明語。類似度への貢献が最も大きい単語
     keyword: String,
     /// 類似度への貢献が大きい単語。大きい順に最大5語
@@ -274,8 +292,12 @@ struct Document {
 #[derive(Serialize, ToSchema)]
 struct GraphResponse {
     query: QueryNode,
-    /// 似ている文書とその座標。類似度の高い順に並ぶ
+    /// 似ている文書とその座標。類似度の高い順に並ぶ。
+    /// `splitTopics`が`true`のときは、話題ごとの検索結果を交互に並べた順になる
     results: Vec<DocumentNode>,
+    /// 文章を分けた話題。文章に出てくる順に並ぶ。`splitTopics`が`true`のときだけ含む
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    topics: Vec<TopicPart>,
     edges: Vec<Edge>,
     /// 座標`x`の範囲の上限。下限は0
     width: f64,
@@ -525,6 +547,7 @@ async fn search(
             exclude: None,
             distinct_keywords: request.distinct_keywords,
             blend_similarity: false,
+            split_text: request.split_topics.then(|| request.text.clone()),
         };
         let result = find(&app, &collection, &request.text, request.limit, conditions)?;
         let mut hits = result.hits.iter();
@@ -534,6 +557,7 @@ async fn search(
                 .enumerate()
                 .map(|(i, hit)| document(&collection.dataset, i + 1, hit, request.include_text))
                 .collect(),
+            topics: app.topic_parts(&result),
         })
     })
     .await
@@ -562,6 +586,7 @@ async fn graph(
             exclude: None,
             distinct_keywords: request.distinct_keywords,
             blend_similarity: request.blend_similarity,
+            split_text: request.split_topics.then(|| request.text.clone()),
         };
         let result = find(&app, &collection, &request.text, request.limit, conditions)?;
         if result.hits.len() < 2 {
@@ -606,6 +631,7 @@ async fn graph(
                 })
                 .collect(),
             edges,
+            topics: app.topic_parts(&result),
             width: WIDTH,
             height: HEIGHT,
             layout: request.layout,
@@ -962,6 +988,7 @@ fn document(dataset: &Dataset, rank: usize, hit: &Hit, include_text: bool) -> Do
         name: dataset.names[line].clone(),
         // 丸め誤差で1をわずかに超えることがある
         similarity: hit.similarity.min(1.0),
+        topic: hit.topic.map(|topic| topic + 1),
         keyword: hit.keyword.clone(),
         contributions: Contribution::list(hit),
         text: include_text.then(|| dataset.texts[line].clone()),

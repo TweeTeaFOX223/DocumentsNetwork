@@ -6,6 +6,9 @@ export const store = {
     documents: [],
     graphEdges: [],
     categories: [],
+    // クエリ文書を分けた話題と、一覧で絞り込んでいる話題の番号(1始まり)
+    topics: [],
+    shownTopic: null,
     // ノードの重なり。キーは文書のid、値は重なっている文書のidの配列
     nodeStacks: new Map(),
     // グラフを生成したときの条件

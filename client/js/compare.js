@@ -197,6 +197,7 @@ function describeExtraConditions(option)
     return [
         ...(option.graph === "MKNN" ? [graphLabelMap.MKNN] : []),
         ...(option.ranking === "TFIDF" ? [] : [`検索方法は${rankingLabelMap[option.ranking]}`]),
+        ...(option.splitTopics ? ["話題ごとに分けて検索する"] : []),
         ...(Object.keys(option.weights).length > 0 ? ["単語の重みを変更"] : []),
         ...(option.blendSimilarity ? ["通常の類似度も使う"] : []),
         ...(option.weightedEdges ? ["似ているほど線を短くする（KKとKKCEだけ）"] : []),

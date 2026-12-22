@@ -39,6 +39,7 @@
 | `blendSimilarity` | boolean | `false` | `/graph` だけ。線を結ぶときに、類似貢献度の類似度と通常の類似度の平均を使う（論文外）。`edges` の `similarity` もこの値になる。順位と説明語は変わらない |
 | `weightedEdges` | boolean | `false` | `/graph` だけ。似ている文書を結ぶ線ほど短くする（論文外）。`layout` が `KK` か `KKCE` のときだけ使い、ほかの配置方法では無視する。`edges`、順位、説明語は変わらない |
 | `ranking`     | string  | `"TFIDF"` | 検索方法（`TFIDF` / `BM25` / `HYBRID`）。`BM25` と `HYBRID` は論文外。`HYBRID` は `--embedding` を付けて起動したときだけ使える |
+| `splitTopics` | boolean | `false` | 文章を話題に分け、話題ごとの検索結果を1件ずつ交互に並べる（論文外）。話題の数は自動で決まる。コレクションで最初に使うときは、準備に1秒ほどかかることがある |
 | `weights`     | object  | `{}`    | 単語の重みの倍率（論文外）。`{"カメラ": 3, "価格": 0}` のように、単語ごとに0〜10で指定する（100語まで）。`0` の単語は検索に使わない |
 | `collection`  | string  | `"default"` | 検索対象のコレクション（[データの登録](#データの登録コレクション)） |
 
@@ -66,6 +67,7 @@
 - `id`：データ内の順番（1から始まる）。3ファイル形式では `doc.txt` の行番号です。画面用のAPIの `id`（順番 + 1）とは異なります。
 - `contributions`：類似度への貢献が大きい単語（最大5語）。`share` は類似度に占める割合（0〜1）です。説明語が上位5語に入らない場合は、5番目の代わりに説明語を入れます。
 - 似ている文書がなければ、`results` は空の配列になります。
+- `splitTopics` が `true` のときだけ、応答に `topics`（話題の配列。`text` は元の文章のうちその話題の範囲、`words` は内容を表す最大3語）が、`results` の各要素に `topic`（その文書を見つけた話題の番号。1から始まる）が加わります。このときの `similarity`、`keyword`、`contributions` は、その話題の範囲だけで計算した値です。
 
 `/graph` の応答は、`query` と `results` の各要素に座標 `x`、`y` が加わります。ほかに `edges`（`source` と `target` は文書の `id` で、`0` はクエリ文書）、座標の範囲 `width` と `height`、使用した `layout`、`graph`、`seed` があります。
 

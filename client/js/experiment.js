@@ -104,6 +104,8 @@ function getCombinations(base, scope)
         search: ["50", "100", "150", "200"],
         ranking: { paper: ["TFIDF"], basic: [base.ranking], all: rankings }[scope],
         ...Object.fromEntries(extraKeys.map((key) => [key, { paper: [false], basic: [base[key]], all: [false, true] }[scope]])),
+        // 見つかる文書を変える条件で、図の見やすさの比較とは目的が違うため、選んでいる方だけを使う
+        splitTopics: [!isPaper && base.splitTopics],
         weights: [isPaper ? {} : base.weights]
     };
     const options = Object.entries(choices).reduce(
@@ -132,7 +134,7 @@ export function updateExperimentForm()
         paper: "配置方法4（SE、MDS、CE、KK） × グラフの種類3（MST、KNN、HML） × 検索件数4。検索方法はTF-IDFです。「詳しい設定」で選んでいる論文外の設定と、単語の重みは使いません。",
         basic: `配置方法${visualCount} × グラフの種類4 × 検索件数4。論文外のKKCE、SGD、t-FDP、MKNNを含みます。ほかの設定は、「詳しい設定」で選んでいるものをすべてに使います。`,
         all: `配置方法${visualCount} × グラフの種類4 × 検索件数4 × 検索方法${rankings.size}（${[...rankings].map((key) => rankingLabelMap[key]).join("、")}） × ` +
-            `「通常の類似度も使う」「縦横比を保つ」「図の形を安定させる」「配置後に重なりを除去」「色の偏りを減らす」のありとなし${2 ** extraKeys.length}。KKとKKCEでは、「似ているほど線を短くする」のありとなしも試します。` +
+            `「通常の類似度も使う」「縦横比を保つ」「図の形を安定させる」「配置後に重なりを除去」「色の偏りを減らす」のありとなし${2 ** extraKeys.length}。KKとKKCEでは、「似ているほど線を短くする」のありとなしも試します。「話題ごとに分けて検索する」と単語の重みは、「詳しい設定」で選んでいるものをすべてに使います。` +
             "数が多いため、通信ログには最後に表示した図だけを残します。"
     }[scope];
     document.querySelector("#run-all-combinations").textContent =
@@ -160,6 +162,7 @@ function describePlan(base, total, scope, isZipSaved)
             ...(base.distinctKeywords ? ["「色の偏りを減らす」が選ばれているため、すべての組み合わせで使います。"] : []),
             ...(base.blendSimilarity ? ["「通常の類似度も使う」が選ばれているため、すべての組み合わせで使います。"] : []),
             ...(base.weightedEdges ? ["「似ているほど線を短くする」が選ばれているため、KKとKKCEのすべての組み合わせで使います。"] : []),
+            ...(base.splitTopics ? ["「話題ごとに分けて検索する」が選ばれているため、すべての組み合わせで使います。"] : []),
             ...(base.ranking === "TFIDF" ? [] : [`検索方法は、すべて「${rankingLabelMap[base.ranking]}」（論文外）を使います。`])
         ])
     ].join("\n");
@@ -310,7 +313,7 @@ async function runAllCombinationsExperiment()
                 `完了: ${option.visual} / ${option.graph} / ${option.search}件${getOptionSuffix(option).replaceAll("_", " / ")}`
             );
 
-            const { removeOverlaps, keepAspect, stableLayout, distinctKeywords, blendSimilarity, weightedEdges, ranking } = option;
+            const { removeOverlaps, keepAspect, stableLayout, distinctKeywords, blendSimilarity, weightedEdges, splitTopics, ranking } = option;
             updateLogGeneration(result.logRecord, {
                 fileName: query.name,
                 visual: visualLabelMap[option.visual],
@@ -322,6 +325,7 @@ async function runAllCombinationsExperiment()
                 distinctKeywords,
                 blendSimilarity,
                 weightedEdges,
+                splitTopics,
                 ranking,
                 elapsedMs,
                 elapsedSeconds: Number((elapsedMs / 1000).toFixed(2)),
