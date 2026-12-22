@@ -130,6 +130,9 @@ pub struct GraphRequest {
     /// 線を結ぶときに、類似貢献度と通常の類似度の平均を使うかどうか(論文にない追加の処理)
     #[serde(default)]
     pub blend_similarity: bool,
+    /// 似ている文書を結ぶ線ほど短くするかどうか(論文にない追加の処理)。`KK`と`KKCE`だけで使う
+    #[serde(default)]
+    pub weighted_edges: bool,
     /// 検索対象のコレクション。省略時は`default`
     #[serde(default)]
     pub collection: Option<String>,
@@ -638,7 +641,9 @@ impl App {
             // SEは乱数を使わず、MDSは初期値によらず同じ解に収束する
             if layout_type.is_randomized() && !style.stable { time_seed() } else { 1 }
         });
-        let points = layout::arrange(layout_type, &graph, style, previous, seed);
+        let lengths = (style.weighted_edges && layout_type.has_lengths())
+            .then(|| layout::weighted_lengths(&graph, |i, k| 1.0 - cosine(&links[i], &links[k])));
+        let points = layout::arrange(layout_type, &graph, lengths.as_ref(), style, previous, seed);
         Placement { graph, links, points, seed }
     }
 
@@ -714,6 +719,7 @@ impl App {
                 fit: Fit::new(request.keep_aspect),
                 stable: request.stable_layout,
                 remove_overlaps: request.remove_overlaps,
+                weighted_edges: request.weighted_edges,
             },
             &previous,
             request.seed,

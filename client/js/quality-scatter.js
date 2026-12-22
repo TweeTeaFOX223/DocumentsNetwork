@@ -11,6 +11,7 @@ export const settingList = [
     { key: "search", name: "検索件数", labels: { 50: "50件", 100: "100件", 150: "150件", 200: "200件" } },
     { key: "ranking", name: "検索方法", labels: rankingLabelMap },
     { key: "blendSimilarity", name: "通常の類似度も使う", labels: onOffLabels },
+    { key: "weightedEdges", name: "似ているほど線を短くする", labels: onOffLabels },
     { key: "keepAspect", name: "縦横比を保つ", labels: onOffLabels },
     { key: "stableLayout", name: "図の形を安定させる", labels: onOffLabels },
     { key: "removeOverlaps", name: "配置後に重なりを除去", labels: onOffLabels },

@@ -20,6 +20,7 @@ fn request(text: &str) -> GraphRequest {
         previous: Vec::new(),
         distinct_keywords: false,
         blend_similarity: false,
+        weighted_edges: false,
         collection: None,
         ranking: None,
         weights: Default::default(),
@@ -217,6 +218,28 @@ fn 前の図の位置を送ると同じ文書が近い位置に残る() {
     let wrong = |x| vec![PreviousNode { document: 1, x, y: 1.0 }];
     for previous in [wrong(f64::NAN), wrong(-1.0), wrong(1e9), vec![wrong(1.0)[0].clone(); 1001]] {
         assert!(find("犬が公園で走る", None, &previous).err().unwrap().0.contains("previous"));
+    }
+}
+
+#[test]
+fn 似ているほど線を短くすると線と順位を変えずに配置だけが変わる() {
+    let app = app();
+    let generate = |network_type: &str, weighted_edges| {
+        app.generate(GraphRequest {
+            network_type: network_type.to_owned(),
+            keep_aspect: true,
+            weighted_edges,
+            ..request("犬が公園で走る")
+        })
+        .unwrap()
+    };
+    let edges = |r: &GraphResponse| r.edges.iter().map(|e| (e.source_id, e.target_id, e.similarity)).collect::<Vec<_>>();
+    for network_type in ["SE", "MDS", "CE", "KK", "KKCE"] {
+        let (paper, weighted) = (generate(network_type, false), generate(network_type, true));
+        assert_eq!(edges(&paper), edges(&weighted));
+        // 線の目標の長さを決められない配置方法では、何も変わらない
+        let changes = positions(&paper) != positions(&weighted);
+        assert_eq!(changes, ["KK", "KKCE"].contains(&network_type), "{network_type}");
     }
 }
 

@@ -76,6 +76,7 @@ export interface NetworkOption {
     stableLayout: boolean;
     distinctKeywords: boolean;
     blendSimilarity: boolean;
+    weightedEdges: boolean;
     ranking: string;
     weights: Record<string, number>;
     excludeDocument: number | null;
@@ -97,6 +98,7 @@ export interface GraphRequest {
     stableLayout?: boolean;
     distinctKeywords?: boolean;
     blendSimilarity?: boolean;
+    weightedEdges?: boolean;
     previous?: PreviousNode[];
     collection?: string;
     ranking?: string;

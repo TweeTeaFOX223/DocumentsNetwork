@@ -105,7 +105,7 @@ fn 座標が一致する() {
                 let expected = read(&directory, &format!("{layout_name}_{graph_name}.txt"));
                 let expected: Vec<f64> =
                     expected.split_whitespace().map(|v| v.parse().unwrap()).collect();
-                let actual = layout::place(kind, &graph, Fit::Stretch, 1);
+                let actual = layout::place(kind, &graph, None, Fit::Stretch, 1);
                 assert_eq!(actual.len() * 2, expected.len());
                 let difference = actual
                     .iter()

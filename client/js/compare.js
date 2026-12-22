@@ -3,7 +3,7 @@ import { fetchDocument, postJson } from "./api.js";
 import { categoryPalette, otherCategoryColor } from "./color.js";
 import { bindConcentrationChart, getReach, renderConcentrationChart } from "./concentration-chart.js";
 import { getNetworkOption } from "./conditions.js";
-import { graphLabelMap, rankingLabelMap, visualLabelMap } from "./constants.js";
+import { graphLabelMap, rankingLabelMap, springVisuals, visualLabelMap } from "./constants.js";
 import { createTextElement, downloadFile, find, getNowTokyoFileStamp } from "./dom.js";
 import { toCsv } from "./export.js";
 import { getVisualizationQualityMetrics } from "./quality-metrics.js";
@@ -199,6 +199,7 @@ function describeExtraConditions(option)
         ...(option.ranking === "TFIDF" ? [] : [`検索方法は${rankingLabelMap[option.ranking]}`]),
         ...(Object.keys(option.weights).length > 0 ? ["単語の重みを変更"] : []),
         ...(option.blendSimilarity ? ["通常の類似度も使う"] : []),
+        ...(option.weightedEdges ? ["似ているほど線を短くする（KKとKKCEだけ）"] : []),
         ...(option.distinctKeywords ? ["色の偏りを減らす"] : []),
         ...(option.stableLayout ? ["図の形を安定させる"] : []),
         ...(option.keepAspect ? ["縦横比を保つ"] : []),
@@ -215,7 +216,7 @@ function runLayoutComparison()
     return runForTexts("配置方法の比較", async (text, signal) => {
         const uploadDocument = { name: `1 ${text.name}`, normalText: text.text, wakachiText: undefined };
         return Promise.all(visuals.map(async (visual) => {
-            const condition = { ...option, visual, excludeDocument: text.documentId || null };
+            const condition = { ...option, visual, weightedEdges: option.weightedEdges && springVisuals.includes(visual), excludeDocument: text.documentId || null };
             /** @type {import("./types.js").GraphResponse} */
             const response = await postJson("./api/graph", createRequestPayload(uploadDocument, condition), signal);
             const { cv, overlapPairs, nodeCount, edgeCount } = getVisualizationQualityMetrics({ body: response }, false);
@@ -233,7 +234,7 @@ function showLayoutComparison(outcomes, option)
         cv: cell.cv,
         overlapPairs: cell.overlapPairs,
         fileName: text.name,
-        settings: toSettingValues({ ...option, visual: cell.visual }),
+        settings: toSettingValues({ ...option, visual: cell.visual, weightedEdges: option.weightedEdges && springVisuals.includes(cell.visual) }),
         isLatest: false
     })));
     const scatter = document.createElement("div");

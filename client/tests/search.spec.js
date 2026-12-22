@@ -144,6 +144,52 @@ test("通常の類似度も使うと、順位と説明語を変えずに線が�
     await other.close();
 });
 
+test("似ているほど線を短くすると、類似度の高い線が短くなり、KKとKKCEだけで選べる", async ({ page, context }) => {
+    await openWithGraph(page);
+    await openOptions(page);
+    const box = page.locator("#weighted-edges");
+    const note = page.locator("#weighted-edges-note");
+    // 類似度が上位と下位の4分の1の線について、長さの平均の比を返す
+    const ratio = (request) => page.evaluate(async (body) => {
+        const response = await fetch("./api/graph", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const { edges } = await response.json();
+        edges.sort((a, b) => b.similarity - a.similarity);
+        const count = Math.floor(edges.length / 4);
+        const mean = (items) => items.reduce((sum, { x1, y1, x2, y2 }) => sum + Math.hypot(x1 - x2, y1 - y2), 0) / count;
+        return mean(edges.slice(0, count)) / mean(edges.slice(-count));
+    }, request);
+
+    await expect(note).toBeHidden();
+    await page.check('input[name="visual"][value="KKCE"]');
+    await page.check("#keep-aspect");
+    await page.check("#remove-overlaps");
+    const plain = await ratio(await generate(page));
+    await box.check();
+    await expect(note).toContainText("おすすめ");
+    const request = await generate(page);
+    expect(request).toMatchObject({ networkType: "KKCE", weightedEdges: true });
+    expect(await ratio(request)).toBeLessThan(plain * 0.8);
+    await expect(page.locator("#generation-status")).toContainText("「似ているほど線を短くする」");
+    await expect(page.locator("#option-summary")).toContainText("似ているほど線を短くする");
+    await expect(page.locator("#box-quality")).toContainText("似ている文書を結ぶ線ほど短くしています");
+    await expect(page.locator(".graph-note")).toContainText("線が濃く太い、または短いほど");
+
+    const other = await context.newPage();
+    await other.goto(page.url());
+    await waitForGraph(other);
+    await expect(other.locator("#weighted-edges")).toBeChecked();
+    await other.close();
+
+    // 使えない配置方法では送らず、戻すと選択も元に戻る
+    await page.check('input[name="visual"][value="SE"]');
+    await expect(box).toBeDisabled();
+    await expect(note).toContainText("KKとKKCEだけで使えます");
+    expect(await generate(page)).not.toHaveProperty("weightedEdges");
+    await page.check('input[name="visual"][value="KK"]');
+    await expect(box).toBeEnabled();
+    await expect(box).toBeChecked();
+});
+
 test("色の偏りを減らすと、順位を変えずに、最も多い説明語の件数が減る", async ({ page, context }) => {
     await openWithGraph(page);
     const largest = (request) => page.evaluate(async (body) => {

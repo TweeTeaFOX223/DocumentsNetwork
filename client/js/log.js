@@ -139,6 +139,9 @@ function renderDebugPanel()
     const blendNote = latest?.request?.blendSimilarity
         ? `<div class="quality-panel-note is-warning">このグラフは、通常の類似度も使って線を結んでいます（論文外の処理）。線の結び方が論文の方法と異なるため、cv と on を論文の方法の結果と比べるときは注意してください。</div>`
         : "";
+    const weightedNote = latest?.request?.weightedEdges
+        ? `<div class="quality-panel-note is-warning">このグラフは、似ている文書を結ぶ線ほど短くしています（論文外の処理）。cv は線の長さがそろうほど小さくなる指標のため、長さに差を付けるこの描き方の良し悪しは、cv では判断できません。</div>`
+        : "";
     const rankingNote = latest?.request?.ranking || latest?.request?.weights
         ? `<div class="quality-panel-note is-warning">このグラフは、論文外の検索条件（${latest.request.ranking ? rankingLabelMap[latest.request.ranking] : "単語の重みの変更"}）で選んだ文書を使っています。論文の方法の結果と比べるときは注意してください。</div>`
         : "";
@@ -153,6 +156,7 @@ function renderDebugPanel()
                 ${aspectNote}
                 ${stableNote}
                 ${blendNote}
+                ${weightedNote}
                 ${rankingNote}
                 <div class="quality-section">
                     <div class="quality-section-title">生成中のグラフの定量評価</div>

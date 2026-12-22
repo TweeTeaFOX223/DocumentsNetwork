@@ -170,7 +170,7 @@ export function updateGraphOverlay()
 
     document.querySelector(`${boxNetworkId} .graph-note`).textContent = [
         viewportGroup.querySelector("line.edge-level-4") 
-            ? `線が濃く太いほど、2つの文書の${store.networkOption?.blendSimilarity ? "内容" : "類似貢献度"}が近い` : "",
+            ? `線が濃く太い${store.networkOption?.weightedEdges ? "、または短い" : ""}ほど、2つの文書の${store.networkOption?.blendSimilarity ? "内容" : "類似貢献度"}が近い` : "",
         store.nodeStacks.size > 0 ? "黒い丸の数字は、重なっている文書の数" : ""
     ].filter(Boolean).join(" ／ ");
 }

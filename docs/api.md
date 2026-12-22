@@ -37,6 +37,7 @@
 | `stableLayout` | boolean | `false` | `/graph` だけ。似た条件の図が似た形になるようにする（論文外）。`true` で `seed` を省略すると、種は1になる |
 | `distinctKeywords` | boolean | `false` | 1つの説明語に偏らないように、検索結果全体の説明語をまとめて選ぶ（論文外）。順位と類似度は変わらない |
 | `blendSimilarity` | boolean | `false` | `/graph` だけ。線を結ぶときに、類似貢献度の類似度と通常の類似度の平均を使う（論文外）。`edges` の `similarity` もこの値になる。順位と説明語は変わらない |
+| `weightedEdges` | boolean | `false` | `/graph` だけ。似ている文書を結ぶ線ほど短くする（論文外）。`layout` が `KK` か `KKCE` のときだけ使い、ほかの配置方法では無視する。`edges`、順位、説明語は変わらない |
 | `ranking`     | string  | `"TFIDF"` | 検索方法（`TFIDF` / `BM25` / `HYBRID`）。`BM25` と `HYBRID` は論文外。`HYBRID` は `--embedding` を付けて起動したときだけ使える |
 | `weights`     | object  | `{}`    | 単語の重みの倍率（論文外）。`{"カメラ": 3, "価格": 0}` のように、単語ごとに0〜10で指定する（100語まで）。`0` の単語は検索に使わない |
 | `collection`  | string  | `"default"` | 検索対象のコレクション（[データの登録](#データの登録コレクション)） |

@@ -17,7 +17,7 @@
 | `app/src/search.rs`    | TF-IDFによる検索、類似貢献度ベクトルの計算、論文外の検索方法と単語の重み |
 | `app/src/semantic.rs`  | 論文外の「BM25＋意味」で使う、単語の意味のベクトル                     |
 | `app/src/graph.rs`     | グラフ構成法（`KNN` / `MST` / `HML`、論文外の `MKNN`）                 |
-| `app/src/layout.rs`    | 可視化手法（`SE` / `MDS` / `CE` / `KK`、論文外の `KKCE`）、論文外の重なりの除去、縦横比の保持、図の形の安定化 |
+| `app/src/layout.rs`    | 可視化手法（`SE` / `MDS` / `CE` / `KK`、論文外の `KKCE`）、論文外の重なりの除去、縦横比の保持、図の形の安定化、類似度に応じた線の長さ |
 | `app/src/overview.rs`  | コーパス全体の地図（おまけ）。グラフの作成、配置、評価                 |
 | `app/src/topics.rs`    | 地図の話題の自動分けと名前付け                                         |
 | `client/index.html`、`client/map.html` | 検索結果の画面と、コーパス全体の地図の画面             |
@@ -75,6 +75,7 @@ client からサーバーへ送るリクエストと、返却されるレスポ�
 | `previous`    | array | 任意 | 前の図での文書の位置（`{document, x, y}` の配列、1000件まで）。`document` はデータ内の順番（1から始まる）で、検索対象にないクエリ文書は `0`。`stableLayout` が `true` のときだけ使い、同じ文書が近い位置に残るように配置する |
 | `distinctKeywords` | boolean | 任意 | 1つの説明語に偏らないように、図全体の説明語をまとめて選ぶ（論文外）。省略時は `false` |
 | `blendSimilarity` | boolean | 任意 | 線を結ぶときに、通常の類似度も使う（論文外）。省略時は `false` |
+| `weightedEdges` | boolean | 任意 | 似ている文書を結ぶ線ほど短くする（論文外）。`networkType` が `KK` か `KKCE` のときだけ使い、ほかでは無視する。省略時は `false` |
 | `ranking`     | string | 任意 | 検索方法（`TFIDF` / `BM25` / `HYBRID`）。省略時は `TFIDF` |
 | `weights`     | object | 任意 | 単語の重みの倍率（0〜10、100語まで）。省略時はすべて1 |
 | `excludeDocument` | number | 任意 | 検索結果から除く文書の、データ内の順番（1から始まる。ノードの `id` − 1） |

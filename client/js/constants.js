@@ -14,6 +14,8 @@ export const graphLabelMap = {
     HML: "MST-hML法(HML)",
     MKNN: "相互K近傍＋MST(MKNN)"
 };
+// 線の目標の長さを決められる配置方法。「似ているほど線を短くする」は、これだけで使える
+export const springVisuals = ["KK", "KKCE"];
 export const rankingLabelMap = {
     TFIDF: "TF-IDF",
     BM25: "BM25",

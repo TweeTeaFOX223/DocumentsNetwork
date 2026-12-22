@@ -192,7 +192,7 @@ async fn 画面用のapiと同じ計算結果になる() {
                 "name": "1 a.txt", "normalText": "犬が走る", "networkType": layout,
                 "graphType": graph, "searchNum": "10", "seed": 7, "removeOverlaps": remove,
                 "keepAspect": keep, "stableLayout": extra, "distinctKeywords": extra,
-                "blendSimilarity": extra
+                "blendSimilarity": extra, "weightedEdges": extra
             }),
         )
         .await;
@@ -201,7 +201,7 @@ async fn 画面用のapiと同じ計算結果になる() {
             json!({
                 "text": "犬が走る", "limit": 9, "layout": layout, "graph": graph, "seed": 7,
                 "removeOverlaps": remove, "keepAspect": keep, "stableLayout": extra, "distinctKeywords": extra,
-                "blendSimilarity": extra
+                "blendSimilarity": extra, "weightedEdges": extra
             }),
         )
         .await;

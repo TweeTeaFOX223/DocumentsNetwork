@@ -1,6 +1,6 @@
 // 検索条件の取得と、URLへの保存
 import { fetchDocument } from "./api.js";
-import { boostedWeight, connectionErrorMessage, rankingLabelMap, typedQueryName } from "./constants.js";
+import { boostedWeight, connectionErrorMessage, rankingLabelMap, springVisuals, typedQueryName } from "./constants.js";
 import { find } from "./dom.js";
 import { setGenerationStatus, updateFormState } from "./generation.js";
 import { loadQuery, submitQuery } from "./query.js";
@@ -12,8 +12,9 @@ export const maxUrlTextLength = 1000;
 /* 画面で選んでいる条件を返す関数 */
 export function getNetworkOption(query)
 {
+    const visual = find('input[name="visual"]:checked', HTMLInputElement).value;
     return {
-        visual : find('input[name="visual"]:checked', HTMLInputElement).value,
+        visual,
         graph  : find('input[name="graph"]:checked', HTMLInputElement).value,
         search : find('input[name="num-k"]:checked', HTMLInputElement).value,
         removeOverlaps: find("#remove-overlaps", HTMLInputElement).checked,
@@ -21,6 +22,7 @@ export function getNetworkOption(query)
         stableLayout: find("#stable-layout", HTMLInputElement).checked,
         distinctKeywords: find("#distinct-keywords", HTMLInputElement).checked,
         blendSimilarity: find("#blend-similarity", HTMLInputElement).checked,
+        weightedEdges: springVisuals.includes(visual) && find("#weighted-edges", HTMLInputElement).checked,
         ranking: find("#ranking", HTMLSelectElement).value,
         weights: Object.fromEntries(store.wordWeights),
         // 検索対象の文書をクエリ文書にしたときは、その文書自身を結果から除く
@@ -54,6 +56,7 @@ export function saveConditionsToUrl(query, option, isRestoring)
     if (option.stableLayout) params.set("shape", "stable");
     if (option.distinctKeywords) params.set("keyword", "distinct");
     if (option.blendSimilarity) params.set("link", "blend");
+    if (option.weightedEdges) params.set("length", "similarity");
     if (option.ranking !== "TFIDF") params.set("ranking", option.ranking);
     Object.entries(option.weights).forEach(([word, weight]) => {
         params.append(weight === 0 ? "exclude" : "boost", word);
@@ -96,6 +99,7 @@ export async function restoreConditionsFromUrl()
         find("#stable-layout", HTMLInputElement).checked = params.get("shape") === "stable";
         find("#distinct-keywords", HTMLInputElement).checked = params.get("keyword") === "distinct";
         find("#blend-similarity", HTMLInputElement).checked = params.get("link") === "blend";
+        find("#weighted-edges", HTMLInputElement).checked = params.get("length") === "similarity";
         const ranking = params.get("ranking");
         find("#ranking", HTMLSelectElement).value = Object.hasOwn(rankingLabelMap, ranking) ? ranking : "TFIDF";
     }

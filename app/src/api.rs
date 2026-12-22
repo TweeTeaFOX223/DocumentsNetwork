@@ -169,6 +169,11 @@ struct GraphRequest {
     #[serde(default)]
     #[schema(default = false)]
     blend_similarity: bool,
+    /// 似ている文書を結ぶ線ほど短くするかどうか(論文にない追加の処理)。`KK`と`KKCE`だけで使い、
+    /// ほかの配置方法では無視する。`keepAspect`が`false`だと、縦と横の倍率の違いで長さの差が分かりにくくなる
+    #[serde(default)]
+    #[schema(default = false)]
+    weighted_edges: bool,
 }
 
 /// 登録するデータ(JSONの場合)。
@@ -574,6 +579,7 @@ async fn graph(
                 fit: Fit::new(request.keep_aspect),
                 stable: request.stable_layout,
                 remove_overlaps: request.remove_overlaps,
+                weighted_edges: request.weighted_edges,
             },
             &[],
             request.seed,

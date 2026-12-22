@@ -74,6 +74,7 @@ export function createRequestPayload(uploadDocument, option, previous = [])
     if (option.stableLayout && previous.length > 0) payload.previous = previous;
     if (option.distinctKeywords) payload.distinctKeywords = true;
     if (option.blendSimilarity) payload.blendSimilarity = true;
+    if (option.weightedEdges) payload.weightedEdges = true;
     if (option.ranking !== "TFIDF") payload.ranking = option.ranking;
     if (Object.keys(option.weights).length > 0) payload.weights = option.weights;
     if (option.excludeDocument) payload.excludeDocument = option.excludeDocument;

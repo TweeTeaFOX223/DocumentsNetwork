@@ -1,7 +1,7 @@
 // 全設定の実験
 import { createCsvButton, createHeader, createTable } from "./compare.js";
 import { getNetworkOption } from "./conditions.js";
-import { boxNetworkId, connectionErrorMessage, graphLabelMap, rankingLabelMap, visualLabelMap } from "./constants.js";
+import { boxNetworkId, connectionErrorMessage, graphLabelMap, rankingLabelMap, springVisuals, visualLabelMap } from "./constants.js";
 import { createTextElement, downloadFile, find, getNowTokyoFileStamp, toSafeFileName } from "./dom.js";
 import { buildCurrentGraphSvgSource, getOptionSuffix, setLatestGraphInfo, toCsv } from "./export.js";
 import { setGenerating, setGenerationStatus } from "./generation.js";
@@ -106,10 +106,14 @@ function getCombinations(base, scope)
         ...Object.fromEntries(extraKeys.map((key) => [key, { paper: [false], basic: [base[key]], all: [false, true] }[scope]])),
         weights: [isPaper ? {} : base.weights]
     };
-    return Object.entries(choices).reduce(
+    const options = Object.entries(choices).reduce(
         (options, [key, values]) => options.flatMap((option) => values.map((value) => ({ ...option, [key]: value }))),
         [base]
     );
+    // 線の長さを変えられない配置方法では、「似ているほど線を短くする」のありとなしが同じ図になる
+    const weighted = { paper: [false], basic: [base.weightedEdges], all: [false, true] }[scope];
+    return options.flatMap((option) =>
+        (springVisuals.includes(option.visual) ? weighted : [false]).map((weightedEdges) => ({ ...option, weightedEdges })));
 }
 
 const formatCount = (count) => count.toLocaleString("ja-JP");
@@ -127,7 +131,7 @@ export function updateExperimentForm()
         paper: "配置方法4（SE、MDS、CE、KK） × グラフの種類3（MST、KNN、HML） × 検索件数4。検索方法はTF-IDFです。「詳しい設定」で選んでいる論文外の設定と、単語の重みは使いません。",
         basic: "配置方法5 × グラフの種類4 × 検索件数4。論文外のKKCEとMKNNを含みます。ほかの設定は、「詳しい設定」で選んでいるものをすべてに使います。",
         all: `配置方法5 × グラフの種類4 × 検索件数4 × 検索方法${rankings.size}（${[...rankings].map((key) => rankingLabelMap[key]).join("、")}） × ` +
-            `「通常の類似度も使う」「縦横比を保つ」「図の形を安定させる」「配置後に重なりを除去」「色の偏りを減らす」のありとなし${2 ** extraKeys.length}。` +
+            `「通常の類似度も使う」「縦横比を保つ」「図の形を安定させる」「配置後に重なりを除去」「色の偏りを減らす」のありとなし${2 ** extraKeys.length}。KKとKKCEでは、「似ているほど線を短くする」のありとなしも試します。` +
             "数が多いため、通信ログには最後に表示した図だけを残します。"
     }[scope];
     document.querySelector("#run-all-combinations").textContent =
@@ -154,6 +158,7 @@ function describePlan(base, total, scope, isZipSaved)
             ...(base.stableLayout ? ["「図の形を安定させる」が選ばれているため、すべての組み合わせで使います。"] : []),
             ...(base.distinctKeywords ? ["「色の偏りを減らす」が選ばれているため、すべての組み合わせで使います。"] : []),
             ...(base.blendSimilarity ? ["「通常の類似度も使う」が選ばれているため、すべての組み合わせで使います。"] : []),
+            ...(base.weightedEdges ? ["「似ているほど線を短くする」が選ばれているため、KKとKKCEのすべての組み合わせで使います。"] : []),
             ...(base.ranking === "TFIDF" ? [] : [`検索方法は、すべて「${rankingLabelMap[base.ranking]}」（論文外）を使います。`])
         ])
     ].join("\n");
@@ -304,7 +309,7 @@ async function runAllCombinationsExperiment()
                 `完了: ${option.visual} / ${option.graph} / ${option.search}件${getOptionSuffix(option).replaceAll("_", " / ")}`
             );
 
-            const { removeOverlaps, keepAspect, stableLayout, distinctKeywords, blendSimilarity, ranking } = option;
+            const { removeOverlaps, keepAspect, stableLayout, distinctKeywords, blendSimilarity, weightedEdges, ranking } = option;
             updateLogGeneration(result.logRecord, {
                 fileName: query.name,
                 visual: visualLabelMap[option.visual],
@@ -315,6 +320,7 @@ async function runAllCombinationsExperiment()
                 stableLayout,
                 distinctKeywords,
                 blendSimilarity,
+                weightedEdges,
                 ranking,
                 elapsedMs,
                 elapsedSeconds: Number((elapsedMs / 1000).toFixed(2)),

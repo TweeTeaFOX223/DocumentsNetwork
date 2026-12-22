@@ -1,6 +1,6 @@
 // グラフの生成の流れと、状態の表示
 import { getNetworkOption, maxUrlTextLength, saveConditionsToUrl } from "./conditions.js";
-import { boxNetworkId, graphLabelMap, graphWorkspaceId, rankingLabelMap, visualLabelMap } from "./constants.js";
+import { boxNetworkId, graphLabelMap, graphWorkspaceId, rankingLabelMap, springVisuals, visualLabelMap } from "./constants.js";
 import { createTextElement, find } from "./dom.js";
 import { setLatestGraphInfo } from "./export.js";
 import { clearGraph } from "./graph.js";
@@ -80,11 +80,19 @@ export function updateFormState()
         `${option.search}件`,
         ...(option.ranking === "TFIDF" ? [] : [rankingLabelMap[option.ranking]]),
         ...(option.blendSimilarity ? ["通常の類似度も使う"] : []),
+        ...(option.weightedEdges ? ["似ているほど線を短くする"] : []),
         ...(option.distinctKeywords ? ["色の偏りを減らす"] : []),
         ...(option.stableLayout ? ["図の形を安定させる"] : []),
         ...(option.keepAspect ? ["縦横比を保つ"] : []),
         ...(option.removeOverlaps ? ["重なり除去"] : [])
     ].join("・");
+    const canWeight = springVisuals.includes(option.visual);
+    find("#weighted-edges", HTMLInputElement).disabled = !canWeight;
+    const weightedNote = document.querySelector("#weighted-edges-note");
+    weightedNote.hidden = canWeight && !option.weightedEdges;
+    weightedNote.textContent = canWeight
+        ? "KKCE、「縦横比を保つ」、「配置後に重なりを除去」と一緒に使うのがおすすめです。図の引き伸ばしや丸の重なりで、長さの違いが分かりにくくなるのを防げます。"
+        : "「似ているほど線を短くする」は、KKとKKCEだけで使えます。";
     document.querySelector("#open-in-map").hidden = !query.text.trim();
 
     let change = "";
@@ -174,9 +182,10 @@ export async function handleFormSubmit(event)
         const stableLabel = store.networkOption.stableLayout ? "・「図の形を安定させる」" : "";
         const distinctLabel = store.networkOption.distinctKeywords ? "・「色の偏りを減らす」" : "";
         const blendLabel = store.networkOption.blendSimilarity ? "・「通常の類似度も使う」" : "";
+        const weightedLabel = store.networkOption.weightedEdges ? "・「似ているほど線を短くする」" : "";
         const rankingLabel = store.networkOption.ranking === "TFIDF" ? "" : `・「${rankingLabelMap[store.networkOption.ranking]}」`;
         const weightLabel = store.wordWeights.size > 0 ? `・「${store.wordWeights.size}語の重みを変更」` : "";
-        setGenerationStatus(`「${query.name}」・「${visualLabel}」・「${graphLabel}」・「${store.networkOption.search}件」${overlapLabel}${aspectLabel}${stableLabel}${distinctLabel}${blendLabel}${rankingLabel}${weightLabel}のグラフを「${generationSec}秒」で生成済み` +
+        setGenerationStatus(`「${query.name}」・「${visualLabel}」・「${graphLabel}」・「${store.networkOption.search}件」${overlapLabel}${aspectLabel}${stableLabel}${distinctLabel}${blendLabel}${weightedLabel}${rankingLabel}${weightLabel}のグラフを「${generationSec}秒」で生成済み` +
             (isTextInUrl ? "" : `（文章が${maxUrlTextLength.toLocaleString("ja-JP")}文字を超えるため、URLに残したのは設定だけです）`));
         updateLogGeneration(result.logRecord, {
             fileName: query.name,
@@ -188,6 +197,7 @@ export async function handleFormSubmit(event)
             stableLayout: store.networkOption.stableLayout,
             distinctKeywords: store.networkOption.distinctKeywords,
             blendSimilarity: store.networkOption.blendSimilarity,
+            weightedEdges: store.networkOption.weightedEdges,
             ranking: store.networkOption.ranking,
             elapsedMs: Math.round(generationMs),
             elapsedSeconds: Number(generationSec)

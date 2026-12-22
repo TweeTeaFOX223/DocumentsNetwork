@@ -18,7 +18,7 @@ test("評価を表示し、通信ログを保存できる", async ({ page }) => 
     const log = JSON.parse(data.toString());
     expect(log.request.normalText).toBe(sampleText);
     expect(log.response.body.nodes).toHaveLength(100);
-    expect(log.generation).toMatchObject({ search: "100件", ranking: "TFIDF", removeOverlaps: false, keepAspect: false, stableLayout: false, distinctKeywords: false, blendSimilarity: false });
+    expect(log.generation).toMatchObject({ search: "100件", ranking: "TFIDF", removeOverlaps: false, keepAspect: false, stableLayout: false, distinctKeywords: false, blendSimilarity: false, weightedEdges: false });
 });
 
 test("シーケンス図を開いて閉じられる", async ({ page }) => {
@@ -111,12 +111,12 @@ test("全設定の実験は、ZIPを保存せずに、結果を散布図と表�
     expect(data.toString("utf8").trim().split("\r\n")).toHaveLength(81);
 });
 
-// 5,120通りの実行は、自動テストには重すぎるため行わず、組み合わせの数の表示だけを確かめる
+// 7,168通りの実行は、自動テストには重すぎるため行わず、組み合わせの数の表示だけを確かめる
 test("試す設定を選ぶと、組み合わせの数が変わる", async ({ page }) => {
     await page.goto("/");
     await page.click("#tab-log");
     const button = page.locator("#run-all-combinations");
-    for (const [scope, count] of [["paper", "48"], ["all", "5,120"], ["basic", "80"]]) {
+    for (const [scope, count] of [["paper", "48"], ["all", "7,168"], ["basic", "80"]]) {
         await page.check(`input[name="experiment-scope"][value="${scope}"]`);
         await expect(button).toContainText(`(${count}通り)`);
     }
@@ -130,6 +130,7 @@ test("論文の方法だけを選ぶと、論文外の設定を使わずに48通
     // 詳しい設定で論文外の設定を選んでいても、使わない
     await openOptions(page);
     await page.check("#keep-aspect");
+    await page.check("#weighted-edges");
     await page.selectOption("#ranking", "BM25");
     await page.click("#tab-log");
     await page.uncheck("#experiment-save-zip");
@@ -142,7 +143,7 @@ test("論文の方法だけを選ぶと、論文外の設定を使わずに48通
     expect(new Set(sent.map(({ networkType }) => networkType))).toEqual(new Set(["SE", "MDS", "CE", "KK"]));
     expect(new Set(sent.map(({ graphType }) => graphType))).toEqual(new Set(["MST", "KNN", "HML"]));
     // 論文の方法から変えていない条件は、送らない
-    expect(sent.every((body) => !body.removeOverlaps && !("keepAspect" in body) && !("ranking" in body) && !("weights" in body))).toBe(true);
+    expect(sent.every((body) => !body.removeOverlaps && !("keepAspect" in body) && !("weightedEdges" in body) && !("ranking" in body) && !("weights" in body))).toBe(true);
 });
 
 test("散布図の凡例で、設定ごとの色分けと絞り込みができる", async ({ page }) => {

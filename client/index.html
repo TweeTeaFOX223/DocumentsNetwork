@@ -81,7 +81,9 @@
                                 <label class="option-item is-separated"><input type="checkbox" id="keep-aspect">縦横比を保つ <span class="option-badge is-extra">論文外</span></label>
                                 <label class="option-item"><input type="checkbox" id="stable-layout">図の形を安定させる <span class="option-badge is-extra">論文外</span></label>
                                 <label class="option-item"><input type="checkbox" id="remove-overlaps">配置後に重なりを除去 <span class="option-badge is-extra">論文外</span></label>
+                                <label class="option-item"><input type="checkbox" id="weighted-edges" aria-describedby="weighted-edges-note">似ているほど線を短くする <span class="option-badge is-extra">論文外</span></label>
                             </div>
+                            <p id="weighted-edges-note" class="option-note" hidden></p>
                         </fieldset>
                         <fieldset class="option-group">
                             <legend class="form-heading">グラフの種類</legend>
@@ -257,7 +259,7 @@
                     <p>図は、ホイールで拡大・縮小、ドラッグで移動できます。</p>
                     <h4>詳しい設定</h4>
                     <dl class="usage-list">
-                        <dt>配置方法</dt><dd>丸をどこに置くかの計算方法。生成のたびに図の形が変わるのを防ぐには、「図の形を安定させる」を選びます。条件を変えたときも、同じ文書が近い位置に残りやすくなります。</dd>
+                        <dt>配置方法</dt><dd>丸をどこに置くかの計算方法。生成のたびに図の形が変わるのを防ぐには、「図の形を安定させる」を選びます。条件を変えたときも、同じ文書が近い位置に残りやすくなります。文書同士がどれくらい似ているかを線の長さで見分けるには、「似ているほど線を短くする」を選びます。</dd>
                         <dt>グラフの種類</dt><dd>どの文書同士を線で結ぶかの決め方。線をたどって関連する文書を探すときは、「通常の類似度も使う」を試してください。</dd>
                         <dt>検索方法</dt><dd>似ている文書の順位の計算方法。</dd>
                         <dt>説明語</dt><dd>丸の色を決める単語の選び方。ほとんどの丸が同じ色になるときは、「色の偏りを減らす」を試してください。</dd>

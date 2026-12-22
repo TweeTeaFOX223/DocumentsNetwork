@@ -2,6 +2,9 @@
 //!
 //! MDS・CE・KKの計算式と計算順序は、元のC版(mds.c / ce.c / kk.c)に合わせている。
 
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
 use nalgebra::{DMatrix, SymmetricEigen};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -23,8 +26,13 @@ const CONVERGED: f64 = 1.0e-4;
 const MIN_PIVOT: f64 = 1.0e-4;
 /// 前の図に続けて描くために必要な、共通するノードの数
 const MIN_SHARED: usize = 3;
+/// 似ているほど線を短くするときに、類似度を線の長さに反映する強さ。0なら、すべての線が同じ長さになる
+const SIMILARITY_STRENGTH: f64 = 0.5;
 
 pub type Point = [f64; 2];
+
+/// すべてのノードの組の、目標の距離。ばねの自然長に使う
+pub type Lengths = Vec<Vec<f64>>;
 
 /// 配置方法。推奨は`KK`。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
@@ -78,6 +86,8 @@ pub struct Style {
     pub stable: bool,
     /// ノードの重なりを取り除く(論文にない追加の処理)
     pub remove_overlaps: bool,
+    /// 似ている文書を結ぶ線ほど短くする(論文にない追加の処理)。KKとKKCEだけで使う
+    pub weighted_edges: bool,
 }
 
 impl LayoutType {
@@ -96,28 +106,76 @@ impl LayoutType {
     pub fn is_randomized(self) -> bool {
         matches!(self, Self::Ce | Self::Kk | Self::Kkce)
     }
+
+    /// 線の目標の長さを決められる手法かどうか。
+    pub fn has_lengths(self) -> bool {
+        matches!(self, Self::Kk | Self::Kkce)
+    }
+}
+
+/// 似ている文書を結ぶ線ほど短くなるように、すべてのノードの組の目標の距離を決める
+/// (論文にない追加の処理)。
+///
+/// 線の長さは、`distance`(1 - 類似度)を、グラフのすべての線の平均で割った値に応じて決める。
+/// 線で結ばれていない組の距離は、線の長さの合計が最も小さい道の長さとする。
+pub fn weighted_lengths(graph: &Graph, distance: impl Fn(usize, usize) -> f64) -> Lengths {
+    // 丸め誤差で、類似度が1をわずかに超えることがある
+    let far: Vec<Vec<f64>> =
+        graph.iter().enumerate().map(|(i, row)| row.iter().map(|&j| distance(i, j).max(0.0)).collect()).collect();
+    let mean = far.iter().flatten().sum::<f64>() / far.iter().flatten().count() as f64;
+    let length = |d: f64| 1.0 + SIMILARITY_STRENGTH * (d / mean.max(1.0e-9) - 1.0);
+    (0..graph.len())
+        .map(|start| {
+            // ダイクストラ法。0以上の実数は、ビット列の大小と値の大小が一致する
+            let mut total = vec![f64::INFINITY; graph.len()];
+            total[start] = 0.0;
+            let mut heap = BinaryHeap::from([Reverse((0.0f64.to_bits(), start))]);
+            while let Some(Reverse((bits, i))) = heap.pop() {
+                let base = f64::from_bits(bits);
+                if base > total[i] {
+                    continue;
+                }
+                for (&j, &d) in graph[i].iter().zip(&far[i]) {
+                    let next = base + length(d);
+                    if next < total[j] {
+                        total[j] = next;
+                        heap.push(Reverse((next.to_bits(), j)));
+                    }
+                }
+            }
+            total
+        })
+        .collect()
 }
 
 /// `style`に従ってグラフを配置する。ノードは検索結果の順位の順に並んでいること。
+///
+/// `lengths`は、KKとKKCEで使う、ノードの組ごとの目標の距離。`None`なら、論文の方法と同じく、
+/// 間にある線の本数とする。
 ///
 /// `previous`は、前の図での各ノードの位置。`style.stable`のときだけ使い、前の図と同じ文書が
 /// 近い位置に残るようにする。前の図がなければ空にする。
 pub fn arrange(
     kind: LayoutType,
     graph: &Graph,
+    lengths: Option<&Lengths>,
     style: Style,
     previous: &[Option<Point>],
     seed: u32,
 ) -> Vec<Point> {
-    let Style { fit, stable, remove_overlaps: remove } = style;
+    let Style { fit, stable, remove_overlaps: remove, weighted_edges: _ } = style;
     let follows = stable && previous.iter().flatten().count() >= MIN_SHARED;
     if follows {
-        if let Some(mut points) = follow(kind, graph, fit, previous, seed) {
+        if let Some(mut points) = follow(kind, graph, lengths, fit, previous, seed) {
             orient_to(&mut points, previous);
             return points;
         }
     }
-    let mut points = if stable { place_from_mds(kind, graph, fit, seed) } else { place(kind, graph, fit, seed) };
+    let mut points = if stable {
+        place_from_mds(kind, graph, lengths, fit, seed)
+    } else {
+        place(kind, graph, lengths, fit, seed)
+    };
     if remove {
         points = remove_overlaps(points, fit);
     }
@@ -133,16 +191,18 @@ pub fn arrange(
 fn follow(
     kind: LayoutType,
     graph: &Graph,
+    lengths: Option<&Lengths>,
     fit: Fit,
     previous: &[Option<Point>],
     seed: u32,
 ) -> Option<Vec<Point>> {
-    if !matches!(kind, LayoutType::Kk | LayoutType::Kkce) {
+    if !kind.has_lengths() {
         return None;
     }
-    let mut points = spring_from(graph, fill(graph, previous), &mut Rng::new(seed))?;
+    let spring = Spring::new(graph, lengths);
+    let mut points = spring_from(&spring, fill(graph, previous), &mut Rng::new(seed))?;
     if kind == LayoutType::Kkce {
-        points = mix(graph, points);
+        points = mix(graph, &spring, points);
     }
     if !points.iter().flatten().all(|v| v.is_finite()) {
         return None;
@@ -194,31 +254,32 @@ fn turn_to(points: Vec<Point>, previous: &[Option<Point>]) -> Vec<Point> {
 }
 
 /// KKとKKCEを、多次元尺度法の配置から計算する。ほかの配置方法と、計算できなかった場合は[`place`]と同じ。
-fn place_from_mds(kind: LayoutType, graph: &Graph, fit: Fit, seed: u32) -> Vec<Point> {
-    if matches!(kind, LayoutType::Kk | LayoutType::Kkce) {
+fn place_from_mds(
+    kind: LayoutType,
+    graph: &Graph,
+    lengths: Option<&Lengths>,
+    fit: Fit,
+    seed: u32,
+) -> Vec<Point> {
+    if kind.has_lengths() {
+        let spring = Spring::new(graph, lengths);
         let mut rng = Rng::new(seed);
         for _ in 0..10 {
-            let points = spring_from_mds(graph, &mut rng)
-                .map(|p| if kind == LayoutType::Kkce { mix(graph, p) } else { p });
+            let points = mds(graph, &mut rng)
+                .and_then(|p| spring_from(&spring, p, &mut rng))
+                .map(|p| if kind == LayoutType::Kkce { mix(graph, &spring, p) } else { p });
             if let Some(points) = points.filter(|p| p.iter().flatten().all(|v| v.is_finite())) {
                 return fit.apply(points);
             }
         }
     }
-    place(kind, graph, fit, seed)
-}
-
-/// 多次元尺度法の配置から始める、ばねモデル法。
-fn spring_from_mds(graph: &Graph, rng: &mut Rng) -> Option<Vec<Point>> {
-    let points = mds(graph, rng)?;
-    spring_from(graph, points, rng)
+    place(kind, graph, lengths, fit, seed)
 }
 
 /// `points`の配置から始める、ばねモデル法。
-fn spring_from(graph: &Graph, mut points: Vec<Point>, rng: &mut Rng) -> Option<Vec<Point>> {
+fn spring_from(spring: &Spring, mut points: Vec<Point>, rng: &mut Rng) -> Option<Vec<Point>> {
     /// 同じ座標のノードを離すための、初期配置のずれの幅
     const JITTER: f64 = 0.05;
-    let spring = Spring::new(graph);
     // ばねモデル法の目的関数が最小になる倍率に、大きさを合わせる
     let (mut linear, mut square) = (0.0, 0.0);
     for i in 0..points.len() {
@@ -267,16 +328,23 @@ fn flip(points: &mut [Point], axis: usize, size: f64) {
 }
 
 /// グラフを配置し、描画領域に収まる座標を返す。`graph`は連結であること。
-pub fn place(kind: LayoutType, graph: &Graph, fit: Fit, seed: u32) -> Vec<Point> {
+pub fn place(
+    kind: LayoutType,
+    graph: &Graph,
+    lengths: Option<&Lengths>,
+    fit: Fit,
+    seed: u32,
+) -> Vec<Point> {
+    let spring = Spring::new(graph, lengths);
     // ノードが偶然重なると勾配が発散するため、その場合は続きの乱数で配置し直す
     let mut rng = Rng::new(seed);
     for _ in 0..10 {
         let points = match kind {
             LayoutType::Se => spectral(graph),
             LayoutType::Mds => mds(graph, &mut rng),
-            LayoutType::Ce => descend(CrossEntropy::new(graph), &mut rng),
-            LayoutType::Kk => descend(Spring::new(graph), &mut rng),
-            LayoutType::Kkce => descend(Spring::new(graph), &mut rng).map(|p| mix(graph, p)),
+            LayoutType::Ce => descend(&CrossEntropy::new(graph), &mut rng),
+            LayoutType::Kk => descend(&spring, &mut rng),
+            LayoutType::Kkce => descend(&spring, &mut rng).map(|p| mix(graph, &spring, p)),
         };
         if let Some(points) = points.filter(|p| p.iter().flatten().all(|v| v.is_finite())) {
             return fit.apply(points);
@@ -557,7 +625,7 @@ fn difference(a: Point, b: Point) -> (Point, f64) {
 }
 
 /// 乱数で決めた配置から、[`descend_from`]で計算する。
-fn descend(energy: impl Energy, rng: &mut Rng) -> Option<Vec<Point>> {
+fn descend(energy: &impl Energy, rng: &mut Rng) -> Option<Vec<Point>> {
     let points = (0..energy.len())
         .map(|_| {
             [(); 2].map(|_| {
@@ -571,7 +639,7 @@ fn descend(energy: impl Energy, rng: &mut Rng) -> Option<Vec<Point>> {
 
 /// 勾配が最大のノードを選び、ニュートン法で動かすことを収束するまで繰り返す。
 /// 途中で値が発散した場合は`None`を返す。
-fn descend_from(energy: impl Energy, mut points: Vec<Point>, rng: &mut Rng) -> Option<Vec<Point>> {
+fn descend_from(energy: &impl Energy, mut points: Vec<Point>, rng: &mut Rng) -> Option<Vec<Point>> {
     let n = energy.len();
     let mut gradient = vec![[0.0; 2]; n];
     let mut total = 0.0;
@@ -725,7 +793,7 @@ impl Energy for CrossEntropy {
 ///
 /// 結ばれたノードが近くに集まりやすくなり、近傍の保存率と交差数が良くなる。代わりに、
 /// エッジの長さのばらつきは少し大きくなる。
-fn mix(graph: &Graph, points: Vec<Point>) -> Vec<Point> {
+fn mix(graph: &Graph, spring: &Spring, points: Vec<Point>) -> Vec<Point> {
     /// クロスエントロピー法の目的関数に掛ける重み。大きくすると、まとまりの中でノードが重なりやすい
     const WEIGHT: f64 = 0.3;
     const STEPS: i32 = 600;
@@ -737,7 +805,7 @@ fn mix(graph: &Graph, points: Vec<Point>) -> Vec<Point> {
     const MIN_SQUARED: f64 = 1.0e-9;
 
     let n = points.len();
-    let (spring, entropy) = (Spring::new(graph), CrossEntropy::new(graph));
+    let entropy = CrossEntropy::new(graph);
     let zoom = entropy_zoom(&entropy, &points, MIN_SQUARED);
     let mut points = points;
     let mut best = (f64::INFINITY, points.clone());
@@ -799,16 +867,18 @@ fn entropy_zoom(entropy: &CrossEntropy, points: &[Point], min_squared: f64) -> f
     ((low + high) / 2.0).exp()
 }
 
-/// ばねモデル法。最短経路長をばねの自然長とみなす。
+/// ばねモデル法。最短経路長(または、指定された目標の距離)をばねの自然長とみなす。
 struct Spring {
-    length: Vec<Vec<f64>>,
+    length: Lengths,
 }
 
 impl Spring {
-    fn new(graph: &Graph) -> Self {
-        let length = (0..graph.len())
-            .map(|i| path_lengths(graph, i).into_iter().map(|d| d.map_or(-1.0, f64::from)).collect())
-            .collect();
+    fn new(graph: &Graph, lengths: Option<&Lengths>) -> Self {
+        let length = lengths.cloned().unwrap_or_else(|| {
+            (0..graph.len())
+                .map(|i| path_lengths(graph, i).into_iter().map(|d| d.map_or(-1.0, f64::from)).collect())
+                .collect()
+        });
         Self { length }
     }
 }
@@ -931,7 +1001,7 @@ mod tests {
         }
         // まとまりの中の距離の平均を、全体の距離の平均で割った値
         let spread = |kind| {
-            let points = place(kind, &graph, Fit::KeepAspect, 1);
+            let points = place(kind, &graph, None, Fit::KeepAspect, 1);
             let (mut inside, mut all) = ((0.0, 0.0), (0.0, 0.0));
             for i in 0..18 {
                 for j in 0..i {
@@ -946,8 +1016,8 @@ mod tests {
         };
         assert!(spread(LayoutType::Kkce) < spread(LayoutType::Kk));
         assert_eq!(
-            place(LayoutType::Kkce, &graph, Fit::Stretch, 5),
-            place(LayoutType::Kkce, &graph, Fit::Stretch, 5)
+            place(LayoutType::Kkce, &graph, None, Fit::Stretch, 5),
+            place(LayoutType::Kkce, &graph, None, Fit::Stretch, 5)
         );
     }
 
@@ -962,8 +1032,8 @@ mod tests {
         }
         for kind in [LayoutType::Kk, LayoutType::Kkce, LayoutType::Mds, LayoutType::Se] {
             for fit in [Fit::Stretch, Fit::KeepAspect] {
-                let style = Style { fit, stable: true, remove_overlaps: false };
-                let first = arrange(kind, &graph, style, &[], 1);
+                let style = Style { fit, stable: true, ..Style::default() };
+                let first = arrange(kind, &graph, None, style, &[], 1);
                 for p in &first {
                     assert!((0.0..=WIDTH).contains(&p[0]) && (0.0..=HEIGHT).contains(&p[1]));
                 }
@@ -972,7 +1042,7 @@ mod tests {
                     assert!(lean <= 1e-3, "{kind:?} {fit:?}: 上位が左上に寄る");
                 }
                 for seed in 2..6 {
-                    let moved = arrange(kind, &graph, style, &[], seed);
+                    let moved = arrange(kind, &graph, None, style, &[], seed);
                     // 種は初期配置のわずかなずれに使うため、座標は完全には一致しない
                     let gaps = first.iter().zip(&moved).map(|(a, b)| difference(*a, *b).1.sqrt());
                     let mean = gaps.sum::<f64>() / first.len() as f64;
@@ -982,11 +1052,11 @@ mod tests {
         }
         // 選ばなければ、論文の方法のまま
         for kind in [LayoutType::Se, LayoutType::Mds, LayoutType::Ce, LayoutType::Kk] {
-            assert_eq!(arrange(kind, &graph, Style::default(), &[], 3), place(kind, &graph, Fit::Stretch, 3));
+            assert_eq!(arrange(kind, &graph, None, Style::default(), &[], 3), place(kind, &graph, None, Fit::Stretch, 3));
         }
         // 2ノードや、すべてが同じ距離のグラフでも計算できる
         for graph in [vec![vec![1], vec![0]], vec![vec![1, 2], vec![0, 2], vec![0, 1]]] {
-            let points = arrange(LayoutType::Kkce, &graph, Style { stable: true, ..Style::default() }, &[], 1);
+            let points = arrange(LayoutType::Kkce, &graph, None, Style { stable: true, ..Style::default() }, &[], 1);
             assert!(points.iter().flatten().all(|v| v.is_finite()));
         }
     }
@@ -1013,25 +1083,81 @@ mod tests {
         let (large, small) = (build(30), build(27));
         for kind in [LayoutType::Kk, LayoutType::Kkce, LayoutType::Mds] {
             for fit in [Fit::Stretch, Fit::KeepAspect] {
-                let style = Style { fit, stable: true, remove_overlaps: false };
+                let style = Style { fit, stable: true, ..Style::default() };
                 // 向きが違う前の図にも合わせられるように、上下を反転しておく
-                let mut old = arrange(kind, &small, style, &[], 1);
+                let mut old = arrange(kind, &small, None, style, &[], 1);
                 flip(&mut old, 1, HEIGHT);
                 let moved = |points: &[Point]| {
                     points.iter().zip(&old).map(|(a, b)| difference(*a, *b).1.sqrt()).sum::<f64>() / old.len() as f64
                 };
                 let previous: Vec<_> = (0..30).map(|i| old.get(i).copied()).collect();
-                let points = arrange(kind, &large, style, &previous, 1);
+                let points = arrange(kind, &large, None, style, &previous, 1);
                 assert!(points.iter().all(|p| (0.0..=WIDTH).contains(&p[0]) && (0.0..=HEIGHT).contains(&p[1])));
-                let scratch = arrange(kind, &large, style, &[], 1);
+                let scratch = arrange(kind, &large, None, style, &[], 1);
                 assert!(moved(&points) < moved(&scratch), "{kind:?} {fit:?}: {} {}", moved(&points), moved(&scratch));
-                assert_eq!(points, arrange(kind, &large, style, &previous, 1));
+                assert_eq!(points, arrange(kind, &large, None, style, &previous, 1));
                 // 安定させる設定でなければ、前の図は使わない
                 let plain = Style { stable: false, ..style };
-                assert_eq!(arrange(kind, &large, plain, &previous, 1), arrange(kind, &large, plain, &[], 1));
+                assert_eq!(arrange(kind, &large, None, plain, &previous, 1), arrange(kind, &large, None, plain, &[], 1));
                 // すべて同じ位置など、計算できない前の図では、最初から計算する
                 let broken = vec![Some([5.0, 5.0]); 30];
-                assert!(arrange(kind, &large, style, &broken, 1).iter().flatten().all(|v| v.is_finite()));
+                assert!(arrange(kind, &large, None, style, &broken, 1).iter().flatten().all(|v| v.is_finite()));
+            }
+        }
+    }
+
+    #[test]
+    fn 目標の距離は似ている線ほど短く平均は1になる() {
+        // 0-1が最も似ていて、0-2が最も似ていない。0-2は、1を通る道の方が短い
+        let graph: Graph = vec![vec![1, 2], vec![0, 2], vec![0, 1, 3], vec![2]];
+        let distance = |i: usize, j: usize| match (i.min(j), i.max(j)) {
+            (0, 1) => -1e-16,
+            (1, 2) => 0.2,
+            (0, 2) => 0.8,
+            _ => 0.2,
+        };
+        // 線ごとの1 - 類似度の平均は0.3なので、長さは0.5 + 0.5 * (1 - 類似度) / 0.3になる
+        let lengths = weighted_lengths(&graph, distance);
+        let near = 0.5 + 0.5 * 0.2 / 0.3;
+        let expected = [
+            [0.0, 0.5, 0.5 + near, 0.5 + 2.0 * near],
+            [0.5, 0.0, near, 2.0 * near],
+            [0.5 + near, near, 0.0, near],
+            [0.5 + 2.0 * near, 2.0 * near, near, 0.0],
+        ];
+        for (row, expected) in lengths.iter().zip(&expected) {
+            for (a, b) in row.iter().zip(expected) {
+                assert!((a - b).abs() < 1e-9, "{lengths:?}");
+            }
+        }
+        // すべての線の類似度が同じなら、間にある線の本数に比例する
+        let same = weighted_lengths(&graph, |_, _| 0.4);
+        for (i, row) in same.iter().enumerate() {
+            for (a, b) in row.iter().zip(path_lengths(&graph, i)) {
+                assert!((a - f64::from(b.unwrap())).abs() < 1e-9);
+            }
+        }
+        // すべての文書が同じ内容でも、距離は0にならない
+        assert!(weighted_lengths(&graph, |_, _| 0.0).iter().enumerate().all(|(i, row)| {
+            row.iter().enumerate().all(|(j, &d)| d.is_finite() && (i == j || d > 0.0))
+        }));
+    }
+
+    #[test]
+    fn 似ているほど線を短くすると描いた長さも短くなる() {
+        // 中心から6本の線が出る木。番号が大きいほど似ていない
+        let mut graph: Graph = vec![Vec::new(); 7];
+        for i in 1..7 {
+            graph[0].push(i);
+            graph[i].push(0);
+        }
+        let lengths = weighted_lengths(&graph, |i, j| i.max(j) as f64 / 7.0);
+        for kind in [LayoutType::Kk, LayoutType::Kkce] {
+            for stable in [false, true] {
+                let style = Style { fit: Fit::KeepAspect, stable, ..Style::default() };
+                let points = arrange(kind, &graph, Some(&lengths), style, &[], 1);
+                let drawn = |i: usize| difference(points[0], points[i]).1.sqrt();
+                assert!(drawn(1) + drawn(2) < 0.8 * (drawn(5) + drawn(6)), "{kind:?} {stable}: {points:?}");
             }
         }
     }
