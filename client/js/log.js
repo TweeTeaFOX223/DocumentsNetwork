@@ -171,8 +171,18 @@ function renderDebugPanel()
                 </div>
                 <div class="quality-section">
                     <div class="quality-section-title">参考指標（論文外）</div>
-                    <div class="quality-section-note">論文の評価項目ではありません。大規模なグラフの配置でよく使われる指標で、cv と on とは別の観点から配置を確かめるために表示しています。</div>
+                    <div class="quality-section-note">論文の評価項目ではありません。cv と on とは別の観点から配置を確かめるために表示しています。</div>
                     <div class="quality-metric-grid">
+                        <div class="quality-metric-card">
+                            <div class="quality-metric-label">紛らわしい文書の数</div>
+                            <div class="quality-metric-value">${formatQualityValue(latestMetrics.intruders, 1)}</div>
+                            <div class="quality-metric-sub">エッジで結ばれた文書より近くに、結ばれていない文書が平均で何件あるかを表します。0に近いほど、近くの文書を関連する文書とみなしやすい配置です。</div>
+                        </div>
+                        <div class="quality-metric-card">
+                            <div class="quality-metric-label">隠れた割合</div>
+                            <div class="quality-metric-value">${latestMetrics.hiddenShare === null ? "-" : `${formatQualityValue(latestMetrics.hiddenShare * 100, 1)}%`}</div>
+                            <div class="quality-metric-sub">ノードの面積のうち、ほかのノードとの重なりで隠れる割合の平均です。on では分からない、重なりの程度を表します。</div>
+                        </div>
                         <div class="quality-metric-card">
                             <div class="quality-metric-label">ストレス</div>
                             <div class="quality-metric-value">${formatQualityValue(latestMetrics.stress, 3)}</div>

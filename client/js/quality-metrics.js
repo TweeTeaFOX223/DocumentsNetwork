@@ -94,7 +94,39 @@ export function getVisualizationQualityMetrics(response, withReference = true)
     };
 }
 
-// 論文の評価項目ではない参考指標(ストレス、近傍の保存率、エッジの交差数)
+/* ほかのノードと重なり、相手の中心の方が近い部分の割合を、全ノードで平均する関数。
+   ノードの円の中に格子状の点を取り、同じ距離の相手とは等分する */
+function getHiddenShare(nodes)
+{
+    const GRID = 10;
+    const circles = nodes.map((node) => ({ x: Number(node.cx), y: Number(node.cy), r: Number(node.r || 0) }));
+    let hidden = 0;
+    for (const circle of circles) {
+        const others = circles.filter((other) => other !== circle
+            && Math.hypot(circle.x - other.x, circle.y - other.y) < circle.r + other.r);
+        if (others.length === 0) continue;
+        let points = 0;
+        let visible = 0;
+        for (let i = -GRID; i <= GRID; i++) {
+            for (let j = -GRID; j <= GRID; j++) {
+                if (i * i + j * j > GRID * GRID) continue;
+                points += 1;
+                const dx = i / GRID * circle.r;
+                const dy = j / GRID * circle.r;
+                const own = Math.hypot(dx, dy);
+                const rivals = others
+                    .map((other) => ({ d: Math.hypot(circle.x + dx - other.x, circle.y + dy - other.y), r: other.r }))
+                    .filter(({ d, r }) => d <= r && d < own + 1e-9);
+                if (rivals.some(({ d }) => d <= own - 1e-9)) continue;
+                visible += 1 / (rivals.length + 1);
+            }
+        }
+        hidden += 1 - visible / points;
+    }
+    return nodes.length > 0 ? hidden / nodes.length : null;
+}
+
+// 論文の評価項目ではない参考指標(紛らわしい文書の数、隠れた割合、ストレス、近傍の保存率、エッジの交差数)
 function getReferenceQualityMetrics(nodes, edges)
 {
     const n = nodes.length;
@@ -156,6 +188,18 @@ function getReferenceQualityMetrics(nodes, edges)
         counted += 1;
     }
 
+    // 紛らわしい文書の数: エッジで結ばれた相手と同じかそれより近くにある、結ばれていないノードの数。全エッジの両方向の平均
+    let intruders = 0;
+    let directions = 0;
+    for (let i = 0; i < n; i++) {
+        const others = [...Array(n).keys()].filter((k) => k !== i && !neighbors[i].has(k)).map((k) => distance(i, k));
+        for (const j of neighbors[i]) {
+            const limit = distance(i, j);
+            intruders += others.filter((d) => d <= limit).length;
+            directions += 1;
+        }
+    }
+
     // エッジの交差数: 端点を共有しない2本のエッジが、端点以外で交わる組の数
     const side = (a, b, c) => Math.sign((x[b] - x[a]) * (y[c] - y[a]) - (y[b] - y[a]) * (x[c] - x[a]));
     let crossings = 0;
@@ -169,6 +213,8 @@ function getReferenceQualityMetrics(nodes, edges)
     }
 
     return {
+        intruders: directions > 0 ? intruders / directions : null,
+        hiddenShare: getHiddenShare(nodes),
         stress,
         neighborhood: counted > 0 ? jaccard / counted : null,
         crossings

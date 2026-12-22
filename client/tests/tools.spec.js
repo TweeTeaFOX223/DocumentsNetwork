@@ -6,8 +6,11 @@ const JSZip = createRequire(import.meta.url)("jszip");
 test("評価を表示し、通信ログを保存できる", async ({ page }) => {
     await openWithGraph(page);
     const values = await page.locator("#box-quality .quality-metric-value").allTextContents();
-    expect(values).toHaveLength(7);
+    expect(values).toHaveLength(9);
     expect(values[3]).toMatch(/^100 \/ \d+$/);
+    // 紛らわしい文書の数と、隠れた割合
+    expect(values[4]).toMatch(/^\d+\.\d$/);
+    expect(values[5]).toMatch(/^\d+\.\d%$/);
     await expect(page.locator("#box-quality .quality-scatter-svg circle")).not.toHaveCount(0);
     await page.click("#tab-log");
     const { name, data } = await readDownload(page, () => page.click("#save-latest-log"));

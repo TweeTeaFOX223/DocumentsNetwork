@@ -27,6 +27,27 @@ test("対角線の2本のエッジは、交差1と数える", () => {
     expect(measure(nodes, [edge(nodes[0], nodes[1]), edge(nodes[2], nodes[3])]).crossings).toBe(1);
 });
 
+test("結ばれた相手より近くにある、結ばれていないノードを数える", () => {
+    // 1と3を結ぶ。1から見ると2の方が近く、3から見ると2と4が同じか近い
+    const nodes = [node(1, 0, 0), node(2, 4, 0), node(3, 10, 0), node(4, 20, 0)];
+    expect(measure(nodes, [edge(nodes[0], nodes[2])]).intruders).toBeCloseTo((1 + 2) / 2, 10);
+    // 同じ比率で拡大しても変わらない
+    const large = nodes.map((n) => node(n.id, n.cx * 3, n.cy * 3));
+    expect(measure(large, [edge(large[0], large[2])]).intruders).toBeCloseTo(1.5, 10);
+    // 隣同士だけを結んだ直線では、紛らわしい文書はない
+    expect(measure(nodes.slice(0, 2), [edge(nodes[0], nodes[1])]).intruders).toBe(0);
+    expect(measure(nodes, []).intruders).toBeNull();
+});
+
+test("隠れた割合は、重なりの程度に応じて増える", () => {
+    const share = (gap) => measure([node(1, 0, 0, 6), node(2, gap, 0, 6)], []).hiddenShare;
+    expect(share(12)).toBe(0);
+    // 完全に重なると、互いに半分ずつ見える
+    expect(share(0)).toBeCloseTo(0.5, 10);
+    expect(share(3)).toBeGreaterThan(share(6));
+    expect(share(6)).toBeGreaterThan(share(11));
+});
+
 test("グラフを含まない応答では、評価を計算しない", () => {
     expect(getVisualizationQualityMetrics(null)).toBeNull();
     expect(getVisualizationQualityMetrics({ body: { error: "失敗" } })).toBeNull();
