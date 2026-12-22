@@ -303,6 +303,39 @@ test("文書の名前、本文、説明語に含まれるHTMLを実行しない"
     expect(await page.evaluate(() => "injected" in window)).toBe(false);
 });
 
+test("実験用のデータの取得の状態を表示し、終わると検索対象に加える", async ({ page }) => {
+    const base = { page: "https://example.com/", license: "CC BY 4.0", bytes: 21_000_000, message: null };
+    const faq = { ...base, name: "faq", title: "官公庁のFAQ" };
+    const failed = { ...base, name: "arguana", title: "議論文", state: "failed", received: 0, message: "<b>接続できません</b>。" };
+    let ready = false;
+    await page.route("**/api/samples", (route) => route.fulfill({
+        json: [ready ? { ...faq, state: "ready", received: 21_000_000 } : { ...faq, state: "downloading", received: 10_500_000 }, failed]
+    }));
+    await page.route("**/api/v1/collections", async (route) => {
+        const response = await route.fetch();
+        const body = await response.json();
+        if (ready) body.push({ name: "faq", documents: 22794, vocabulary: 1, readOnly: false, loaded: false, warnings: 0 });
+        await route.fulfill({ response, json: body });
+    });
+    await page.goto("/");
+    await page.click("#dataset-info summary");
+    const list = page.locator("#sample-list");
+    await expect(list).toContainText("官公庁のFAQ：取得中 50%（約21MB）");
+    await expect(list).toContainText("登録できませんでした。<b>接続できません</b>。");
+    await expect(page.locator("#collection-select option[value=faq]")).toHaveCount(0);
+    ready = true;
+    await expect(list).toContainText("登録済み（検索対象の「faq」）");
+    await expect(page.locator("#collection-select option[value=faq]")).toHaveText("faq 22,794件");
+});
+
+test("データを追加していなくても、検索対象の欄と追加の方法を表示する", async ({ page }) => {
+    await page.goto("/");
+    await page.click("#dataset-info summary");
+    await expect(page.locator("#collection-select")).toBeVisible();
+    await expect(page.locator("#sample-hint")).toContainText("--samples");
+    await expect(page.locator("#sample-list")).toBeHidden();
+});
+
 test("登録したデータに検索対象を切り替えられる", async ({ page, request }) => {
     const name = "ui-test";
     const documents = Array.from({ length: 12 }, (_, i) => ({ name: `動物${i}.txt`, text: `犬と猫が公園で遊ぶ話 その${i} ${"走る".repeat(i)}` }));

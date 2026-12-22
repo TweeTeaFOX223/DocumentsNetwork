@@ -21,6 +21,7 @@ use crate::dataset::{parse_name, Dataset};
 use crate::graph::{self, Graph, GraphType};
 use crate::layout::{self, Fit, LayoutType, Point, Style, HEIGHT, WIDTH};
 use crate::overview::{self, Labels, MapLayout};
+use crate::samples::Samples;
 use crate::search::{cosine, Hit, Options, Ranking, SearchResult, Vector};
 use crate::semantic::{Embedding, Semantic};
 use crate::tokenizer::Tokenizer;
@@ -58,6 +59,8 @@ pub struct App {
     pub write_token: Option<String>,
     /// 意味の近さの計算に使うモデル。`None`なら、`HYBRID`の検索はできない
     pub embedding: Option<Embedding>,
+    /// 起動時に取得する、実験用のデータの状態
+    pub samples: Samples,
 }
 
 /// 検索の条件。既定は論文の方法。
@@ -266,6 +269,7 @@ pub fn router(app: Arc<App>, access: Access) -> Router {
         .route("/api/graph", post(graph_api))
         .route("/api/concentration", post(concentration_api))
         .route("/api/dataset", get(dataset_api))
+        .route("/api/samples", get(samples_api))
         .route("/api/map", get(map_api))
         .route("/api/map/documents/{id}", get(map_document))
         .nest("/api/v1", api::router(access.origins))
@@ -490,6 +494,11 @@ async fn dataset_api(State(app): State<Arc<App>>, Query(query): Query<Collection
     }
 }
 
+/// 実験用のデータを取得している状態。`--samples`を付けずに起動した場合は空。
+async fn samples_api(State(app): State<Arc<App>>) -> Response {
+    Json(app.samples.progress()).into_response()
+}
+
 /// 地図で選んだ文書の本文。`id`はデータ内の順番(1始まり。3ファイル形式では`doc.txt`の行番号)で、
 /// `/api/v1`と同じ。
 async fn map_document(
@@ -562,7 +571,7 @@ impl App {
     /// `dataset`を`default`のコレクションにする。APIで登録したデータの保存先は、
     /// `collections.open_store`で後から決める。
     pub fn new(dataset: Dataset, tokenizer: Tokenizer, seed: Option<u32>) -> Self {
-        Self { collections: Collections::new(dataset), tokenizer, seed, write_token: None, embedding: None }
+        Self { collections: Collections::new(dataset), tokenizer, seed, write_token: None, embedding: None, samples: Samples::default() }
     }
 
     /// 名前を省略した場合は`default`。メモリになければ読み込むため、数秒待つことがある。

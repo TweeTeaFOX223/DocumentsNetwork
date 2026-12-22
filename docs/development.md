@@ -12,6 +12,7 @@
 | `app/src/dataset.rs`   | データの読み込み（フォルダ形式、CSV形式、3ファイル形式と文字コードの判定） |
 | `app/src/validation.rs` | データの検証（警告）と、その表示                                     |
 | `app/src/collection.rs` | APIで登録したデータ（コレクション）の管理と保存                      |
+| `app/src/samples.rs`   | 実験で使ったデータの自動取得（`--samples`）                            |
 | `app/src/search.rs`    | TF-IDFによる検索、類似貢献度ベクトルの計算、論文外の検索方法と単語の重み |
 | `app/src/semantic.rs`  | 論文外の「BM25＋意味」で使う、単語の意味のベクトル                     |
 | `app/src/graph.rs`     | グラフ構成法（`KNN` / `MST` / `HML`、論文外の `MKNN`）                 |

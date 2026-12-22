@@ -206,4 +206,4 @@ Windowsのcurlでは、コマンドに直接書いた日本語がUTF-8で送ら�
 - 検索には認証がありません。標準では同じPCからだけ接続できます。`--host 0.0.0.0` やDockerで起動すると、ネットワーク内のほかのPCからも文書を検索できます。登録したコレクションも検索できるため、公開したくないデータは登録しないでください。
 - ブラウザで動く別のサイトからは、`--allow-origin` で許可した場合だけ呼び出せます。
 - 画面用の `/api/graph` と `/api/wakachi` は、画面に合わせて変更することがあります。外部アプリからは `/api/v1` を使ってください。
-- 地図の画面用に、`GET /api/map?layout=TFDP`（`layout` は `TFDP`・`SGD`・`PMDS`、省略時は `TFDP`）と `GET /api/map/documents/{id}`（`id` は1始まり）、研究用の画面の「データ」に表示する `GET /api/dataset`（読み込んだデータの概要と、検証の警告）もあります。どれも `?collection=<名前>` でコレクションを指定できます。こちらも画面に合わせて変更することがあります。
+- 地図の画面用に、`GET /api/map?layout=TFDP`（`layout` は `TFDP`・`SGD`・`PMDS`、省略時は `TFDP`）と `GET /api/map/documents/{id}`（`id` は1始まり）、研究用の画面の「データ」に表示する `GET /api/dataset`（読み込んだデータの概要と、検証の警告）、`GET /api/samples`（`--samples` で取得しているデータの状態）もあります。`/api/samples` 以外は、`?collection=<名前>` でコレクションを指定できます。こちらも画面に合わせて変更することがあります。

@@ -25,6 +25,7 @@ export async function renderDatasetInfo()
                 document.querySelector("#dataset-summary").textContent = "データ（見つかりません）";
                 details.hidden = false;
                 renderCollectionSelect();
+                renderSamples();
             }
             return;
         }
@@ -33,6 +34,7 @@ export async function renderDatasetInfo()
         return;
     }
     renderCollectionSelect();
+    renderSamples();
     const number = (n) => n.toLocaleString("ja-JP");
     const count = report.warnings.length;
     const summary = document.querySelector("#dataset-summary");
@@ -106,7 +108,7 @@ export async function renderDatasetInfo()
     details.hidden = false;
 }
 
-/* APIで登録したコレクションがあれば、検索対象を切り替えられるようにする */
+/* 検索対象を切り替える欄に、今あるコレクションを並べる */
 async function renderCollectionSelect()
 {
     let collections;
@@ -119,7 +121,6 @@ async function renderCollectionSelect()
     }
     const current = currentCollection || "default";
     const isMissing = !collections.some((collection) => collection.name === current);
-    if (collections.length < 2 && !isMissing) return;
     const select = find("#collection-select", HTMLSelectElement);
     select.replaceChildren(...collections.map((collection) => {
         const option = document.createElement("option");
@@ -136,11 +137,72 @@ async function renderCollectionSelect()
         option.selected = true;
         select.prepend(option);
     }
-    select.addEventListener("change", () => {
+    select.onchange = () => {
         const url = new URL(location.href);
         if (select.value === "default") url.searchParams.delete("collection");
         else url.searchParams.set("collection", select.value);
         location.href = url.href;
-    });
+    };
     document.querySelector("#collection-row").hidden = false;
+}
+
+const SAMPLE_INTERVAL = 1000;
+
+/* 起動時に取得している実験用のデータの状態を表示する。取得が終わるまで、くり返し確かめる */
+async function renderSamples()
+{
+    let samples;
+    try {
+        const response = await fetch("./api/samples");
+        if (!response.ok) return;
+        samples = await response.json();
+    } catch {
+        return;
+    }
+    const list = document.querySelector("#sample-list");
+    document.querySelector("#sample-hint").hidden = samples.length > 0;
+    list.hidden = samples.length === 0;
+    if (samples.length === 0) return;
+
+    const ready = samples.filter((sample) => sample.state === "ready").length;
+    if (ready !== readySamples) {
+        readySamples = ready;
+        await renderCollectionSelect();
+    }
+    const heading = document.createElement("p");
+    heading.textContent = "実験で使ったデータ";
+    const items = document.createElement("ul");
+    items.replaceChildren(...samples.map((sample) => {
+        const item = document.createElement("li");
+        const link = document.createElement("a");
+        link.href = sample.page;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = sample.title;
+        const status = document.createElement("span");
+        status.textContent = `：${sampleStatus(sample)}`;
+        status.classList.toggle("is-failed", sample.state === "failed");
+        const license = document.createElement("span");
+        license.className = "sample-license";
+        license.textContent = `ライセンス：${sample.license}`;
+        item.append(link, status, license);
+        return item;
+    }));
+    list.replaceChildren(heading, items);
+    if (samples.some((sample) => sample.state !== "ready" && sample.state !== "failed")) {
+        setTimeout(renderSamples, SAMPLE_INTERVAL);
+    }
+}
+
+let readySamples = 0;
+
+function sampleStatus(sample)
+{
+    switch (sample.state) {
+    case "waiting": return "取得の順番を待っています";
+    case "downloading": return `取得中 ${Math.floor(sample.received / sample.bytes * 100)}%（約${Math.ceil(sample.bytes / 1e6)}MB）`;
+    case "registering": return "登録中";
+    case "ready": return `登録済み（検索対象の「${sample.name}」）`;
+    default: return `登録できませんでした。${sample.message} アプリを起動し直すと、もう一度取得します。`;
+    }
 }

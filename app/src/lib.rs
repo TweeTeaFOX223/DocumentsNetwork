@@ -7,6 +7,7 @@ pub mod graph;
 pub mod layout;
 pub mod overview;
 mod rng;
+pub mod samples;
 pub mod search;
 pub mod semantic;
 pub mod server;

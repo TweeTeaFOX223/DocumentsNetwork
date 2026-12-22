@@ -9,6 +9,7 @@ use clap::{Parser, Subcommand};
 use documents_network::collection;
 use documents_network::dataset::Dataset;
 use documents_network::validation::thousands;
+use documents_network::samples::{self, Samples};
 use documents_network::semantic::Embedding;
 use documents_network::server::{router, Access, App};
 use documents_network::tokenizer::Tokenizer;
@@ -40,6 +41,10 @@ struct Args {
     /// static-embedding-japaneseのtokenizer.jsonとmodel.safetensorsを置く
     #[arg(long, value_name = "DIR")]
     embedding: Option<PathBuf>,
+    /// 研究の実験で使ったデータ(官公庁のFAQと英語の議論文、合計約25MB)を、起動後に配布元から
+    /// ダウンロードし、検索対象に加える。すでに登録してあれば、ダウンロードしない
+    #[arg(long, overrides_with = "samples")]
+    samples: bool,
     /// 待ち受けるアドレス。ほかのPCからも使う場合は0.0.0.0を指定する
     #[arg(long, default_value = "127.0.0.1")]
     host: String,
@@ -170,6 +175,12 @@ async fn run(args: Args) -> Result<(), String> {
         println!("APIでのデータの登録・削除には、このPCからでもトークンが必要です。");
     }
 
+    if args.samples {
+        app.samples = Samples::new(samples::samples());
+    }
+    let app = Arc::new(app);
+    samples::start(app.clone());
+
     let url = format!("http://localhost:{}/", args.port);
     println!("起動しました。次のURLを開いてください: {url}");
     println!("終了するには、Ctrl+Cを押すか、このウィンドウを閉じてください。");
@@ -178,7 +189,7 @@ async fn run(args: Args) -> Result<(), String> {
     }
     let access = Access { hosts: args.allow_host, origins: args.allow_origin };
     // 登録と削除の許可に、接続元のアドレスを使う
-    let service = router(Arc::new(app), access).into_make_service_with_connect_info::<SocketAddr>();
+    let service = router(app, access).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, service).await.map_err(|e| e.to_string())
 }
 
