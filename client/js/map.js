@@ -1,4 +1,5 @@
 // コーパス全体の地図(おまけの機能)。論文の研究の画面(index.html)とは独立している。
+import { fetchDocument } from "./api.js";
 import {
     categoryPalette as palette, otherCategoryColor as otherColor, temporaryCategoryColor as temporaryColor
 } from "./color.js";
@@ -11,7 +12,7 @@ const collectionQuery = collection ? `collection=${encodeURIComponent(collection
 if (collection) {
     find("#back-to-search", HTMLAnchorElement).href = `./?${collectionQuery}`;
     document.querySelector(".app-title").textContent = `コーパス全体の地図（おまけ）：${collection}`;
-    document.title = `コーパス全体の地図：${collection}`;
+    document.title = `コーパス全体の地図：${collection} - DocumentsNetwork`;
 }
 
 const canvas = find("#map-canvas", HTMLCanvasElement);
@@ -690,6 +691,14 @@ colorModeInputs.forEach(input => {
 });
 document.querySelector("#search-button").addEventListener("click", search);
 document.querySelector("#clear-search").addEventListener("click", clearSearch);
+document.querySelector("#open-in-search").addEventListener("click", () => {
+    const text = find("#query-text", HTMLTextAreaElement).value;
+    if (!text.trim()) {
+        setStatus("検索する文章を入力してください。", true);
+        return;
+    }
+    location.href = `./${collection ? `?${collectionQuery}` : ""}#${new URLSearchParams({ text })}`;
+});
 document.querySelector("#query-text").addEventListener("keydown", event => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) search();
 });
@@ -711,4 +720,25 @@ new ResizeObserver(() => {
 }).observe(canvas);
 
 resizeCanvas();
-showLayout(find('input[name="layout"]:checked', HTMLInputElement).value);
+const firstLayout = showLayout(find('input[name="layout"]:checked', HTMLInputElement).value);
+searchFromUrl();
+
+/* 検索結果の画面から渡された文章(URLの#text=か#doc=)で検索する関数 */
+async function searchFromUrl()
+{
+    const params = new URLSearchParams(location.hash.slice(1));
+    let text = params.get("text");
+    if (params.has("doc")) {
+        const query = await fetchDocument(params.get("doc")).catch(() => null);
+        if (!query) {
+            setStatus(`URLで指定された文書（${params.get("doc")}番）を読み込めませんでした。`, true);
+            return;
+        }
+        text = query.text;
+    }
+    if (!text) return;
+    find("#query-text", HTMLTextAreaElement).value = text;
+    await firstLayout;
+    // 地図を作れなかったときは、地図の欄に理由を表示している
+    if (map) search();
+}

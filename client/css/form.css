@@ -215,6 +215,39 @@
     color: var(--error);
     font-weight: 700;
 }
+.generation-stale {
+    margin: 8px 0 0 0;
+    padding: 6px 8px;
+    border-left: 4px solid var(--warning);
+    background: var(--warning-surface);
+    color: var(--warning-text);
+    font-size: 13px;
+    line-height: 1.5;
+}
+.open-in-map {
+    margin-top: 8px;
+}
+/* 詳しい設定 */
+.option-details {
+    margin: 10px 0 0 0;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+.option-details > summary {
+    padding: 7px 8px;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.option-summary {
+    margin-left: 8px;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 400;
+}
+.option-details-body {
+    padding: 0 8px 10px 8px;
+}
 @media (max-width: 1000px) {
     .app-body {
         grid-template-columns: minmax(0, 1fr);

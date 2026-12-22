@@ -27,6 +27,11 @@ export async function generate(page, action = () => page.click("#generate-button
     return request.postDataJSON();
 }
 
+/** 折りたたまれている「詳しい設定」を開く */
+export async function openOptions(page) {
+    await page.click("#option-details > summary");
+}
+
 export async function openWithGraph(page, text = sampleText) {
     await page.goto("/");
     await page.fill("#query-text", text);

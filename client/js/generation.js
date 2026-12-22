@@ -1,7 +1,7 @@
 // グラフの生成の流れと、状態の表示
 import { getNetworkOption, maxUrlTextLength, saveConditionsToUrl } from "./conditions.js";
-import { graphLabelMap, graphWorkspaceId, rankingLabelMap, visualLabelMap } from "./constants.js";
-import { find } from "./dom.js";
+import { boxNetworkId, graphLabelMap, graphWorkspaceId, rankingLabelMap, visualLabelMap } from "./constants.js";
+import { createTextElement, find } from "./dom.js";
 import { setLatestGraphInfo } from "./export.js";
 import { clearGraph } from "./graph.js";
 import { fitGraphHeight, setGraphWorkspaceLocked } from "./layout.js";
@@ -10,9 +10,14 @@ import { getQueryInput } from "./query.js";
 import { createRequestPayload, generateNetWork, getWakachiSentence, validateUploadDocument } from "./request.js";
 import { store } from "./store.js";
 
+// 表示中のグラフの文章と設定。グラフがないときはnull
+let shown = null;
+
 export function setGenerating(generating)
 {
     store.isGenerating = generating;
+    if (generating) shown = null;
+    updateFormState();
     const button = find("#generate-button", HTMLButtonElement);
     button.disabled = generating;
     button.textContent = generating ? "生成中…" : "グラフを生成";
@@ -29,13 +34,56 @@ export function setGenerationStatus(text, isError = false)
     status.classList.toggle("is-error", Boolean(isError));
 }
 
-/* 生成に失敗したときに、前のグラフを消して理由を表示する関数 */
+/* 生成に失敗したときに、前のグラフを消して、ボタンの下とグラフの欄に理由を表示する関数 */
 function showGenerationFailure(message)
 {
+    const text = `グラフを生成できませんでした。${message || "ログを確認してください。"}`;
     clearGraph();
+    const box = createTextElement("p", "graph-failure", text);
+    document.querySelector(boxNetworkId).append(box);
     fitGraphHeight();
     setGraphWorkspaceLocked(true);
-    setGenerationStatus(`グラフを生成できませんでした。${message || "ログを確認してください。"}`, true);
+    setGenerationStatus(text, true);
+}
+
+/* 設定の要約と、表示中のグラフから文章や設定を変えたことを表示する関数 */
+export function updateFormState()
+{
+    const query = getQueryInput();
+    const option = getNetworkOption(query);
+    document.querySelector("#option-summary").textContent = [
+        option.visual,
+        option.graph,
+        `${option.search}件`,
+        ...(option.ranking === "TFIDF" ? [] : [rankingLabelMap[option.ranking]]),
+        ...(option.keepAspect ? ["縦横比を保つ"] : []),
+        ...(option.removeOverlaps ? ["重なり除去"] : [])
+    ].join("・");
+    document.querySelector("#open-in-map").hidden = !query.text.trim();
+
+    let change = "";
+    if (shown && shown.text !== query.text) change = "文章";
+    else if (shown && shown.option !== describeOption(option)) change = "設定";
+    const notice = document.querySelector("#generation-stale");
+    notice.hidden = !change;
+    notice.textContent = change ? `${change}を変更しました。もう一度生成すると、図に反映されます。` : "";
+}
+
+/* 設定が同じかどうかを比べるための文字列。単語の重みは、変えた順番によらず同じにする */
+function describeOption(option)
+{
+    return JSON.stringify({ ...option, weights: Object.entries(option.weights).sort(([a], [b]) => a < b ? -1 : 1) });
+}
+
+/* 1列の画面で、グラフが見えていなければ、グラフまで動かす関数 */
+function revealGraph()
+{
+    if (!matchMedia("(max-width: 1000px)").matches) return;
+    const workspace = document.querySelector(graphWorkspaceId);
+    const { top } = workspace.getBoundingClientRect();
+    if (top >= 0 && top < window.innerHeight / 3) return;
+    const isReduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    workspace.scrollIntoView({ block: "start", behavior: isReduced ? "auto" : "smooth" });
 }
 
 /* フォームデータの処理関数 */
@@ -83,6 +131,7 @@ export async function handleFormSubmit(event)
             return;
         }
 
+        shown = { text: query.text, option: describeOption(store.networkOption) };
         const generationMs = performance.now() - generationStart;
         const generationSec = (generationMs / 1000).toFixed(2);
         const visualLabel = visualLabelMap[store.networkOption.visual] || store.networkOption.visual;
@@ -106,6 +155,7 @@ export async function handleFormSubmit(event)
             elapsedMs: Math.round(generationMs),
             elapsedSeconds: Number(generationSec)
         });
+        revealGraph();
     }
     catch (error)
     {

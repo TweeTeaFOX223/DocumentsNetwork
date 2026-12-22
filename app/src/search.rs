@@ -98,6 +98,20 @@ pub struct SearchResult {
     pub vocabulary: usize,
 }
 
+/// 検索結果の全体で、類似貢献度が少数の単語に集まる程度。
+///
+/// どちらの累積も、検索結果での平均が大きい単語から順に足した値で、`[s - 1]`が上位`s`語の合計。最後は1になる。
+pub struct Concentration {
+    /// クエリ文書自身を含む、検索結果の文書の数
+    pub documents: usize,
+    /// 研究の手法(類似貢献度)の累積
+    pub proposed: Vec<f64>,
+    /// 比較法(クエリ文書を考えず、文書のTF-IDFベクトルの各要素の2乗を使う)の累積
+    pub baseline: Vec<f64>,
+    /// 類似貢献度の平均が大きい単語と、その平均
+    pub words: Vec<(String, f64)>,
+}
+
 impl Index {
     /// `documents`は、単語を空白で区切った文書の並び。
     pub fn new<'a>(documents: impl IntoIterator<Item = &'a str>) -> Self {
@@ -178,17 +192,7 @@ impl Index {
     /// クエリ文書も1文書として数えてIDFを計算する。索引は書き換えないため、同時に呼び出せる。
     /// 特徴となる単語がクエリになければ、結果は0件になる。
     pub fn search_with(&self, query: &str, limit: usize, options: &Options) -> SearchResult {
-        // 検索対象にない単語には、この検索の間だけ使うIDを振る
-        let mut extra: Vec<String> = Vec::new();
-        let query = count_words(query, |word| {
-            self.ids.get(word).copied().unwrap_or_else(|| {
-                let position = extra.iter().position(|w| w == word).unwrap_or_else(|| {
-                    extra.push(word.to_owned());
-                    extra.len() - 1
-                });
-                (self.words.len() + position) as u32
-            })
-        });
+        let (query, extra) = self.count_query(query);
         let vocabulary = self.words.len() + extra.len();
         let word = |term: u32| match self.words.get(term as usize) {
             Some(word) => word.as_str(),
@@ -199,19 +203,8 @@ impl Index {
             return self.search_additive(&query, limit, options, vocabulary, &word);
         }
 
-        let mut frequency = self.frequency.clone();
-        frequency.resize(vocabulary, 0);
-        for &(term, _) in &query {
-            frequency[term as usize] += 1;
-        }
-        let total = ((self.counts.len() + 1) as f64).ln();
-        let idf: Vec<f64> = frequency.iter().map(|&f| total - f64::from(f).ln()).collect();
-        let weigh = |counts: &Vector| {
-            let mut vector: Vector =
-                counts.iter().map(|&(term, n)| (term, n * idf[term as usize])).collect();
-            normalize(&mut vector);
-            vector
-        };
+        let idf = self.idf_with_query(&query, vocabulary);
+        let weigh = |counts: &Vector| weigh(counts, &idf);
 
         let mut query = weigh(&query);
         let query_words = largest(query.iter().map(|&(term, weight)| (term, weight * weight)), QUERY_WORDS, 1.0, &word);
@@ -258,6 +251,71 @@ impl Index {
             Scored { document: document.checked_sub(1), similarity, total: similarity, raw }
         });
         SearchResult { hits: hits(contributions, &word), query_words, vocabulary }
+    }
+
+    /// クエリ文書の単語の出現回数と、検索対象にない単語。
+    ///
+    /// 検索対象にない単語には、この検索の間だけ使うIDを、語彙の続きの番号で振る。
+    fn count_query(&self, query: &str) -> (Vector, Vec<String>) {
+        let mut extra: Vec<String> = Vec::new();
+        let query = count_words(query, |word| {
+            self.ids.get(word).copied().unwrap_or_else(|| {
+                let position = extra.iter().position(|w| w == word).unwrap_or_else(|| {
+                    extra.push(word.to_owned());
+                    extra.len() - 1
+                });
+                (self.words.len() + position) as u32
+            })
+        });
+        (query, extra)
+    }
+
+    /// クエリ文書も1文書として数えたIDF。
+    fn idf_with_query(&self, query: &Vector, vocabulary: usize) -> Vec<f64> {
+        let mut frequency = self.frequency.clone();
+        frequency.resize(vocabulary, 0);
+        for &(term, _) in query {
+            frequency[term as usize] += 1;
+        }
+        let total = ((self.counts.len() + 1) as f64).ln();
+        frequency.iter().map(|&f| total - f64::from(f).ln()).collect()
+    }
+
+    /// 論文の方法(TF-IDF)で検索し、類似貢献度がどれだけ少数の単語に集まるかを、比較法と並べて求める。
+    ///
+    /// クエリ文書自身を含めて最大`limit`件の、単語ごとの平均を大きい順に足す。似ている文書がなければ`None`。
+    pub fn concentration(&self, query: &str, limit: usize, exclude: Option<usize>, top: usize) -> Option<Concentration> {
+        let result = self.search_with(query, limit, &Options { exclude, ..Options::default() });
+        if result.hits.len() < 2 {
+            return None;
+        }
+        let (query, extra) = self.count_query(query);
+        let idf = self.idf_with_query(&query, result.vocabulary);
+        let mut proposed = vec![0.0; result.vocabulary];
+        let mut baseline = vec![0.0; result.vocabulary];
+        for hit in &result.hits {
+            // `contribution`はノルム1なので、合計が1になるように直す
+            let sum: f64 = hit.contribution.iter().map(|(_, value)| value).sum();
+            for &(term, value) in &hit.contribution {
+                proposed[term as usize] += value / sum;
+            }
+            let counts = hit.document.map_or(&query, |document| &self.counts[document]);
+            for (term, weight) in weigh(counts, &idf) {
+                baseline[term as usize] += weight * weight;
+            }
+        }
+        let documents = result.hits.len();
+        let word = |term: u32| match self.words.get(term as usize) {
+            Some(word) => word.as_str(),
+            None => extra[term as usize - self.words.len()].as_str(),
+        };
+        let words = largest((0..).zip(proposed.iter().copied()), top, documents as f64, &word);
+        Some(Concentration {
+            documents,
+            proposed: cumulative(proposed),
+            baseline: cumulative(baseline),
+            words,
+        })
     }
 
     /// BM25と`HYBRID`の検索。
@@ -401,6 +459,28 @@ fn largest<'a>(
     values.into_iter().take(limit).map(|(term, value)| (word(term).to_owned(), value / total)).collect()
 }
 
+/// 出現回数にIDFを掛け、ノルム1に正規化したベクトル。
+fn weigh(counts: &Vector, idf: &[f64]) -> Vector {
+    let mut vector: Vector = counts.iter().map(|&(term, n)| (term, n * idf[term as usize])).collect();
+    normalize(&mut vector);
+    vector
+}
+
+/// 0より大きい値を大きい順に足し、合計に占める割合の累積にする。
+fn cumulative(mut values: Vec<f64>) -> Vec<f64> {
+    values.retain(|&value| value > 0.0);
+    values.sort_by(|a, b| b.total_cmp(a));
+    let total: f64 = values.iter().sum();
+    let mut sum = 0.0;
+    values
+        .into_iter()
+        .map(|value| {
+            sum += value;
+            sum / total
+        })
+        .collect()
+}
+
 fn count_words(document: &str, mut id: impl FnMut(&str) -> u32) -> Vector {
     let mut positions: HashMap<u32, usize> = HashMap::new();
     let mut counts: Vector = Vec::new();
@@ -539,6 +619,32 @@ mod tests {
             let documents: Vec<_> = result.hits.iter().map(|h| h.document).collect();
             assert_eq!(documents, [None, Some(0)], "{ranking:?}");
         }
+    }
+
+    #[test]
+    fn 貢献度の集まり方は定義どおりの累積になる() {
+        // 「犬」と「鳴く」のクエリ。IDFは、クエリを含む5文書のうち、犬と鳴くが2文書、走るが3文書に出る場合の値
+        let index = Index::new(["犬 走る", "猫 走る", "車 走る", "鳴く"]);
+        let result = index.concentration("犬 鳴く", 10, None, 10).unwrap();
+        // 似ている文書は、クエリ自身、「鳴く」、「犬 走る」の3件
+        assert_eq!(result.documents, 3);
+        let idf = |f: f64| (5.0f64 / f).ln();
+        let (dog, cry, run) = (idf(2.0), idf(2.0), idf(3.0));
+        // 類似貢献度: クエリ自身は犬と鳴くが半分ずつ、「鳴く」は鳴くだけ、「犬 走る」は犬だけ
+        let own = dog * dog / (dog * dog + cry * cry);
+        let expected = [(own + 1.0) / 3.0, 1.0];
+        for (value, expected) in result.proposed.iter().zip(expected) {
+            assert!((value - expected).abs() < 1e-6, "{:?}", result.proposed);
+        }
+        assert_eq!(result.proposed.len(), 2);
+        // 比較法: 「犬 走る」の走るにも、クエリに関係なく割合が付く
+        let running = run * run / (dog * dog + run * run) / 3.0;
+        assert_eq!(result.baseline.len(), 3);
+        assert!((result.baseline[1] - (1.0 - running)).abs() < 1e-12, "{:?}", result.baseline);
+        assert!((result.baseline[2] - 1.0).abs() < 1e-12);
+        assert!((result.words.iter().map(|(_, share)| share).sum::<f64>() - 1.0).abs() < 1e-6);
+        assert!(index.concentration("飛行機", 10, None, 10).is_none());
+        assert_eq!(index.concentration("犬 鳴く", 10, Some(0), 10).unwrap().documents, 2);
     }
 
     #[test]

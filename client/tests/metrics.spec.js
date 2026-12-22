@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { getVisualizationQualityMetrics } from "../js/quality-metrics.js";
+import { getReach } from "../js/concentration-chart.js";
+import { getTicks, getVisualizationQualityMetrics } from "../js/quality-metrics.js";
 
 const node = (id, cx, cy, r = 1) => ({ id, cx, cy, r });
 const edge = (a, b) => ({ sourceId: a.id, targetId: b.id, x1: a.cx, y1: a.cy, x2: b.cx, y2: b.cy });
@@ -29,4 +30,17 @@ test("対角線の2本のエッジは、交差1と数える", () => {
 test("グラフを含まない応答では、評価を計算しない", () => {
     expect(getVisualizationQualityMetrics(null)).toBeNull();
     expect(getVisualizationQualityMetrics({ body: { error: "失敗" } })).toBeNull();
+});
+
+test("目盛りは、最大値を含む切りのよい値になる", () => {
+    expect(getTicks(1)).toEqual([0, 0.2, 0.4, 0.6, 0.8, 1]);
+    expect(getTicks(73)).toEqual([0, 20, 40, 60, 80]);
+    expect(getTicks(0.7)).toEqual([0, 0.2, 0.4, 0.6, 0.8]);
+    expect(getTicks(1234)).toEqual([0, 250, 500, 750, 1000, 1250]);
+});
+
+test("累積が指定した割合に初めて達する語数を返す", () => {
+    expect(getReach([0.2, 0.5, 0.9, 1], 0.5)).toBe(2);
+    expect(getReach([0.2, 0.49, 0.9, 1], 0.5)).toBe(3);
+    expect(getReach([1], 0.8)).toBe(1);
 });

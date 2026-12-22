@@ -81,6 +81,30 @@ async fn 画面用のapiでデータの検証結果を返す() {
 }
 
 #[tokio::test]
+async fn 画面用のapiで貢献度の集まり方を返す() {
+    let reply = post("/api/concentration", json!({ "normalText": "犬が走る", "searchNum": "10" })).await;
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let last = |key: &str| reply.body[key].as_array().unwrap().last().unwrap().as_f64().unwrap();
+    assert_eq!((last("proposed"), last("baseline")), (1.0, 1.0));
+    assert!(reply.body["proposed"][0].as_f64() >= reply.body["baseline"][0].as_f64());
+    assert!(reply.body["documents"].as_u64().unwrap() <= 10);
+    assert!(!reply.body["words"].as_array().unwrap().is_empty());
+
+    for (change, message) in [
+        (json!({ "normalText": "飛行機" }), "見つかりませんでした"),
+        (json!({ "searchNum": "1" }), "searchNum"),
+        (json!({ "excludeDocument": 0 }), "excludeDocument"),
+        (json!({ "collection": "none" }), "none"),
+    ] {
+        let mut body = json!({ "normalText": "犬が走る", "searchNum": "10" });
+        body.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
+        let reply = post("/api/concentration", body).await;
+        assert_eq!(reply.status, 400);
+        assert!(reply.body["error"].as_str().unwrap().contains(message), "{}", reply.body);
+    }
+}
+
+#[tokio::test]
 async fn 文章だけで検索できる() {
     let reply = post("/api/v1/search", json!({ "text": "犬が走る" })).await;
     assert_eq!(reply.status, 200);

@@ -15,7 +15,7 @@ pub enum GraphType {
     /// K最近傍法
     #[default]
     Knn,
-    /// 最小全域法
+    /// 最小全域木
     Mst,
     /// MST-hML法
     Hml,

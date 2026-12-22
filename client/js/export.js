@@ -78,6 +78,12 @@ function toCsvField(value)
     return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
+/* 行の配列をCSVにする関数。先頭のBOMは、ExcelにUTF-8と判断させるために付ける */
+export function toCsv(rows)
+{
+    return `\uFEFF${rows.map((row) => row.map(toCsvField).join(",")).join("\r\n")}\r\n`;
+}
+
 /* 検索結果の全件を、順位の順にCSVで保存する関数。検索欄での絞り込みには左右されない */
 export function saveResultsCsv()
 {
@@ -99,9 +105,7 @@ export function saveResultsCsv()
                 .join("、")
         ])
     ];
-    // 先頭のBOMは、ExcelにUTF-8と判断させるために付ける
-    const csv = `\uFEFF${rows.map((row) => row.map(toCsvField).join(",")).join("\r\n")}\r\n`;
-    downloadGraphFile(csv, "text/csv;charset=utf-8", "csv");
+    downloadGraphFile(toCsv(rows), "text/csv;charset=utf-8", "csv");
 }
 
 /* 表示中のグラフの設定を記録する関数。保存するファイルの名前に使う */

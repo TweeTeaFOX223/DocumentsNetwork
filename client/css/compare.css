@@ -1,0 +1,184 @@
+/* 手法の比較 */
+.compare-panel {
+    margin-bottom: 14px;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+}
+.compare-panel h3 {
+    margin: 0 0 6px 0;
+    font-size: 18px;
+}
+.compare-panel summary {
+    padding: 6px 0;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.compare-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+.compare-header h3 {
+    margin: 0;
+}
+.compare-note {
+    max-width: 62em;
+    margin: 0 0 10px 0;
+    color: var(--text-muted);
+    font-size: 13px;
+    line-height: 1.6;
+}
+.compare-summary {
+    margin: 0 0 6px 0;
+    font-size: 15px;
+    font-weight: 700;
+}
+.compare-source {
+    margin: 0 0 12px 0;
+    padding: 0;
+    border: none;
+}
+.compare-source legend {
+    padding: 0;
+    font-size: 14px;
+    font-weight: 700;
+}
+.compare-source-detail {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    padding: 2px 0 6px 22px;
+    font-size: 13px;
+}
+.compare-source-detail input[type="number"] {
+    width: 64px;
+    min-height: 30px;
+    padding: 3px 6px;
+    border: 1px solid var(--border-input);
+    border-radius: 6px;
+}
+.compare-source-detail input[type="file"] {
+    max-width: 100%;
+}
+.compare-graph-text {
+    width: auto;
+    max-width: min(100%, 480px);
+}
+.compare-graphs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 14px;
+}
+.compare-graph {
+    margin: 0;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+}
+.compare-graph figcaption {
+    padding: 6px 10px;
+    background: var(--surface-sub);
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+.compare-graph svg {
+    display: block;
+    width: 100%;
+    height: 300px;
+}
+.compare-graph line {
+    stroke: var(--edge);
+    stroke-opacity: 0.6;
+    stroke-width: 1px;
+    vector-effect: non-scaling-stroke;
+}
+/* 小さな図では、縁を付けると色が見えなくなるため、クエリ文書だけに付ける */
+.compare-graph circle.is-query {
+    stroke: var(--danger);
+    stroke-width: 3px;
+    vector-effect: non-scaling-stroke;
+}
+.compare-tables {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0 32px;
+}
+.compare-table-wrap {
+    max-width: 100%;
+    margin: 0 0 14px 0;
+    overflow-x: auto;
+}
+.compare-table {
+    border-collapse: collapse;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+.compare-table caption {
+    padding-bottom: 4px;
+    text-align: left;
+    font-weight: 700;
+}
+.compare-table th,
+.compare-table td {
+    padding: 5px 12px;
+    border-bottom: 1px solid var(--border);
+    text-align: right;
+    white-space: nowrap;
+}
+.compare-table th:first-child {
+    max-width: 320px;
+    overflow: hidden;
+    text-align: left;
+    text-overflow: ellipsis;
+}
+.compare-table thead th {
+    background: var(--surface-sub);
+}
+.quality-legend .is-line {
+    width: 18px;
+    height: 3px;
+    border-radius: 2px;
+}
+.concentration-plot {
+    position: relative;
+    margin-bottom: 14px;
+    overflow-x: auto;
+}
+.concentration-plot svg {
+    display: block;
+    width: 100%;
+    min-width: 640px;
+    height: auto;
+}
+.concentration-tooltip {
+    position: absolute;
+    top: 60%;
+    padding: 6px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    font-size: 13px;
+    line-height: 1.6;
+    white-space: pre;
+    pointer-events: none;
+}
+@media (max-width: 760px) {
+    .compare-graphs {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .compare-graph svg {
+        height: 240px;
+    }
+}

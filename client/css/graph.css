@@ -26,6 +26,19 @@
     content: "文章を入力して「グラフを生成」を押すと、ここに似ている文書のネットワーク図が表示されます。";
     max-width: 26em;
 }
+.graph-failure {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    margin: 0 auto;
+    padding: 16px;
+    max-width: 34em;
+    color: var(--error);
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.7;
+}
 .container-network {
     height: var(--graph-area-height, 70vh);
     border: 2px solid var(--border-input);

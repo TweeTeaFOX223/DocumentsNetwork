@@ -77,7 +77,7 @@ export async function runAllCombinationsExperiment()
     const { removeOverlaps, keepAspect, ranking, weights, excludeDocument } = getNetworkOption(query);
     const shouldStart = window.confirm(
         "これは実験用機能です。この作業には時間がかかります。" +
-        (removeOverlaps ? "\n「配置後にノードの重なりを取り除く」が選ばれているため、すべての組み合わせで重なりを取り除きます。" : "") +
+        (removeOverlaps ? "\n「配置後に重なりを除去」が選ばれているため、すべての組み合わせで重なりを取り除きます。" : "") +
         (keepAspect ? "\n「縦横比を保つ」が選ばれているため、すべての組み合わせで縦横比を保ちます。" : "") +
         (ranking === "TFIDF" ? "" : `\n検索方法は、すべて「${rankingLabelMap[ranking]}」（論文外）を使います。`)
     );

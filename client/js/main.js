@@ -1,11 +1,12 @@
 // 検索結果の画面の初期設定
 import { renderRankings, restoreConditionsFromUrl } from "./conditions.js";
+import { setupComparison } from "./compare.js";
 import { boxFormId } from "./constants.js";
 import { renderDatasetInfo } from "./dataset.js";
 import { bindTabs } from "./dom.js";
 import { runAllCombinationsExperiment } from "./experiment.js";
 import { handleFormSubmit } from "./generation.js";
-import { bindArchitectureGuideModal } from "./guide.js";
+import { setupGuides } from "./guide.js";
 import { applyGraphDisplayMode, fitGraphHeight, setGraphWorkspaceLocked, setupGraphSplitters } from "./layout.js";
 import { setupLogPanel } from "./log.js";
 import { closeStackPopover } from "./overlay.js";
@@ -21,7 +22,8 @@ applyGraphDisplayMode("side");
 generateColorControl();
 setGraphWorkspaceLocked(true);
 setupGraphSplitters();
-bindArchitectureGuideModal();
+setupGuides();
+setupComparison();
 renderDatasetInfo();
 setupLogPanel();
 fitGraphHeight();

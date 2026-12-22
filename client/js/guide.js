@@ -1,4 +1,4 @@
-// アプリのシーケンス図
+// 「使い方」と「アプリのシーケンス図」の画面
 import { loadLibrary } from "./dom.js";
 
 let architectureMermaidRendered = false;
@@ -32,23 +32,31 @@ sequenceDiagram
     D->>D: 0_data を読み込み、<br/>索引を作成
 
     Note over U,D: グラフの生成
-    U->>C: クエリ文書を入力し、配置方法・グラフの種類・検索件数を選択
+    U->>C: クエリ文書を入力し、必要なら設定(配置方法・グラフの種類・検索方法・検索件数・縦横比・重なりの除去)を選択
     C->>M: text(クエリ文書の原文)
     M-->>C: wakachiSentence(単語に分けた文章)
-    C->>A: name / normalText / wakachiText / networkType / graphType / searchNum / removeOverlaps / keepAspect / ranking
-    A->>D: 単語に分けたクエリ文書と検索件数
+    C->>A: name / normalText / wakachiText / networkType / graphType / searchNum / removeOverlaps<br/>(変えたときだけ) ranking / weights / keepAspect / excludeDocument / collection
+    A->>D: 単語に分けたクエリ文書・検索件数・検索方法・単語の重み・除く文書
     D->>D: 類似文書を検索し、<br/>類似貢献度を計算
     D-->>A: 類似文書・類似度・類似貢献度
     A->>A: 構成グラフ(KNN / MST / HML / MKNN)を作成
-    A->>A: 座標(SE / MDS / CE / KK / KKCE)を計算し、<br/>指定があれば重なりを取り除く
+    A->>A: 座標(SE / MDS / CE / KK / KKCE)を計算し、<br/>描画領域に合わせる(指定があれば縦横比を保ち、重なりを取り除く)
     A-->>C: nodes(座標・説明語・順位・類似度・貢献の大きい単語・本文)<br/>edges(つながりと類似度) / seed
     C->>C: ネットワーク図・凡例・検索結果の一覧を表示
     C->>C: cv と on(と論文外の参考指標)を計算し、<br/>評価と比較散布図を更新
     C-->>U: 可視化結果を表示
 
-    Note over U,C: 生成後の操作(サーバーとは通信しない)
+    Note over U,C: 図を見る操作(サーバーとは通信しない)
     U->>C: ノードや文書の選択、凡例の選択、本文の検索
     C-->>U: 該当する文書の強調、似ている理由・つながる文書・本文の表示
+
+    Note over U,D: 検索し直す操作(グラフの生成と同じ通信を行う)
+    U->>C: 「この文書に似た文書を探す」(excludeDocument を付ける)<br/>「この重みで生成」(weights を付ける)
+    C->>M: text
+    M-->>C: wakachiSentence
+    C->>A: 変更した条件を付けて送信
+    A-->>C: nodes / edges / seed
+    C-->>U: 新しい可視化結果を表示
     `.trim();
 
     mermaid.initialize({
@@ -64,12 +72,18 @@ sequenceDiagram
     mermaid.run({ nodes: [sequenceContainer] });
 }
 
-export function bindArchitectureGuideModal()
+export function setupGuides()
 {
-    const openButton = document.querySelector("#open-architecture-guide");
-    const closeButton = document.querySelector("#close-architecture-guide");
-    const modal = document.querySelector("#architecture-modal");
-    if (!openButton || !closeButton || !modal) return;
+    bindModal("usage");
+    bindModal("architecture", renderArchitectureMermaid);
+}
+
+/* ボタンで開き、閉じるボタン、背景、Escapeキーで閉じる画面を設定する関数 */
+function bindModal(name, onOpen = () => {})
+{
+    const openButton = document.querySelector(`#open-${name}-guide`);
+    const closeButton = document.querySelector(`#close-${name}-guide`);
+    const modal = document.querySelector(`#${name}-modal`);
 
     const closeModal = () => {
         modal.classList.remove("is-visible");
@@ -80,7 +94,7 @@ export function bindArchitectureGuideModal()
         modal.classList.add("is-visible");
         modal.setAttribute("aria-hidden", "false");
         closeButton.focus();
-        renderArchitectureMermaid();
+        onOpen();
     };
 
     openButton.addEventListener("click", openModal);

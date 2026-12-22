@@ -9,7 +9,7 @@ export const visualLabelMap = {
     KKCE: "ばねモデル＋CE混合(KKCE)"
 };
 export const graphLabelMap = {
-    MST: "最小全域法(MST)",
+    MST: "最小全域木(MST)",
     KNN: "K最近傍法(KNN)",
     HML: "MST-hML法(HML)",
     MKNN: "相互K近傍＋MST(MKNN)"

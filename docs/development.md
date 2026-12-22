@@ -19,7 +19,7 @@
 | `app/src/overview.rs`  | コーパス全体の地図（おまけ）。グラフの作成、配置、評価                 |
 | `app/src/topics.rs`    | 地図の話題の自動分けと名前付け                                         |
 | `client/index.html`、`client/map.html` | 検索結果の画面と、コーパス全体の地図の画面             |
-| `client/js`            | 画面のJavaScript（ESモジュール）。`main.js` が検索結果の画面、`map.js` が地図の入口。複数のモジュールで使う状態は `store.js` にまとめる |
+| `client/js`            | 画面のJavaScript（ESモジュール）。`main.js` が検索結果の画面、`map.js` が地図の入口。複数のモジュールで使う状態は `store.js` にまとめる。「手法の比較」タブは `compare.js` にある |
 | `client/css`           | 画面のCSS。色は `base.css` の変数で指定する                            |
 | `client/vendor`        | 画面で使うライブラリ（Mermaid、JSZip）とフォント（Lato）。MermaidとJSZipは、使うときに読み込む |
 | `client/tests`         | 画面の操作テスト（Playwright）と、評価の計算のテスト                   |
@@ -155,6 +155,29 @@ curl -X POST "http://localhost:3000/api/graph" \
   ]
 }
 ```
+
+## 単語の集まり方のAPI
+「手法の比較」タブで使います。検索方法は、常にTF-IDFです。
+
+- URL: `http://localhost:3000/api/concentration`
+- Method: `POST`
+- Content-Type: `application/json`
+
+| リクエスト | 型 | 必須 | 説明 |
+| ---------- | -- | ---- | ---- |
+| `normalText` | string | 必須 | クエリ文書の原文 |
+| `searchNum` | string | 必須 | 検索文書数（`2`〜`1000`。クエリ文書も1件と数える） |
+| `excludeDocument` | number | 任意 | 検索結果から除く文書の、データ内の順番（1から始まる） |
+| `collection` | string | 任意 | 検索対象のコレクション。省略時は `default` |
+
+| レスポンス | 型 | 説明 |
+| ---------- | -- | ---- |
+| `documents` | number | 計算に使った文書の数（クエリ文書を含む） |
+| `proposed` | array | 類似貢献度の累積。先頭が上位1語、次が上位2語の合計で、最後は1になる |
+| `baseline` | array | 比較法の累積。並びは `proposed` と同じ |
+| `words` | array | 類似貢献度の平均が大きい単語（最大10語）。`word` は単語、`share` は平均の割合（0〜1） |
+
+入力に問題がある場合の応答は、グラフ生成APIと同じです。
 
 ## 入力サイズの制限
 サーバーが受け付けるリクエストは8MBまでです。画面では、送信前に次の上限を確認しています。

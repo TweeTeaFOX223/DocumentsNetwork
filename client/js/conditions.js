@@ -1,9 +1,10 @@
 // 検索条件の取得と、URLへの保存
+import { fetchDocument } from "./api.js";
 import { boostedWeight, connectionErrorMessage, rankingLabelMap, typedQueryName } from "./constants.js";
 import { find } from "./dom.js";
-import { setGenerationStatus } from "./generation.js";
+import { setGenerationStatus, updateFormState } from "./generation.js";
 import { loadQuery, submitQuery } from "./query.js";
-import { currentCollection, store } from "./store.js";
+import { store } from "./store.js";
 
 // URLに文章を残す長さの上限(文字数)。日本語は1文字がURLの9文字になる
 export const maxUrlTextLength = 1000;
@@ -89,6 +90,7 @@ export async function restoreConditionsFromUrl()
         const ranking = params.get("ranking");
         find("#ranking", HTMLSelectElement).value = Object.hasOwn(rankingLabelMap, ranking) ? ranking : "TFIDF";
     }
+    updateFormState();
 
     const saved = params.size > 0 ? history.state : null;
     let query = null;
@@ -97,7 +99,7 @@ export async function restoreConditionsFromUrl()
     } else if (saved?.text) {
         query = { name: saved.name, text: saved.text, documentId: saved.documentId };
     } else if (params.has("doc")) {
-        query = await fetchDocument(params.get("doc"));
+        query = await loadDocument(params.get("doc"));
     }
     if (!query?.text) return;
     loadQuery(query, Array.isArray(saved?.trail) ? saved.trail : []);
@@ -107,16 +109,12 @@ export async function restoreConditionsFromUrl()
     submitQuery();
 }
 
-/* 検索対象の文書を番号で取得し、クエリ文書として返す関数 */
-async function fetchDocument(id)
+/* URLで指定された文書を、クエリ文書として返す関数 */
+async function loadDocument(id)
 {
-    const collection = currentCollection ? `?collection=${encodeURIComponent(currentCollection)}` : "";
     try {
-        const response = await fetch(`./api/map/documents/${encodeURIComponent(id)}${collection}`);
-        if (response.ok) {
-            const { id: documentId, name, text } = await response.json();
-            return { name, text, documentId };
-        }
+        const query = await fetchDocument(id);
+        if (query) return query;
         setGenerationStatus(`URLで指定された文書（${id}番）が見つかりません。`, true);
     } catch {
         setGenerationStatus(connectionErrorMessage, true);

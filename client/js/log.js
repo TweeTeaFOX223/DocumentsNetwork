@@ -184,7 +184,7 @@ function renderDebugPanel()
                 </div>
                 <div class="quality-section">
                     <div class="quality-section-title">蓄積されたグラフの比較散布図</div>
-                    <div class="quality-section-note">過去に生成した複数のグラフを比較します。配置方法ごとに点を色分けしています。</div>
+                    <div class="quality-section-note">過去に生成した複数のグラフを比較します。配置方法ごとに、点の色と形を変えています。</div>
                     ${renderQualityScatter(qualitySeries)}
                 </div>
             </div>

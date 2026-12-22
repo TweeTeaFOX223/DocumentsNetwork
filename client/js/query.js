@@ -1,8 +1,8 @@
 // クエリ文書の入力、単語の重み、たどった文書
 import { boostedWeight, boxFormId, typedQueryName } from "./constants.js";
 import { createTextElement, find } from "./dom.js";
-import { setGenerationStatus } from "./generation.js";
-import { store } from "./store.js";
+import { setGenerationStatus, updateFormState } from "./generation.js";
+import { currentCollection, store } from "./store.js";
 
 // ファイル、サンプル、検索対象の文書から読み込んだクエリ文書。{ name, text, documentId }
 // documentId は検索対象の文書だけにあり、データ内の順番(1始まり)を表す
@@ -50,6 +50,7 @@ export function loadQuery(query, trail = [])
     renderQueryTrail();
     updateQuerySourceLabel();
     setGenerationStatus("");
+    updateFormState();
 }
 
 /* 入力欄の文章でグラフを生成する関数 */
@@ -148,9 +149,19 @@ export function setupQueryForm()
     const fileInput = find("#query-file", HTMLInputElement, form);
 
     form.querySelector("#query-text").addEventListener("input", handleQueryInput);
+    // 文章、設定、単語の重みのどれを変えたときにも、それぞれの処理の後で呼ばれる
+    form.addEventListener("input", updateFormState);
+    form.addEventListener("change", updateFormState);
+    form.querySelector("#open-in-map").addEventListener("click", () => {
+        const { text, documentId } = getQueryInput();
+        const hash = new URLSearchParams(documentId ? { doc: String(documentId) } : { text });
+        const collection = currentCollection ? `?collection=${encodeURIComponent(currentCollection)}` : "";
+        location.href = `./map.html${collection}#${hash}`;
+    });
     form.querySelector("#reset-word-weights").addEventListener("click", () => {
         store.wordWeights.clear();
         renderWordWeights();
+        updateFormState();
     });
     form.querySelector("#open-query-file").addEventListener("click", () => fileInput.click());
     fileInput.addEventListener("change", () => {

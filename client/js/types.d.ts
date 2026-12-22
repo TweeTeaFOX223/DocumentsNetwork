@@ -82,7 +82,7 @@ export interface NetworkOption {
 export interface GraphRequest {
     name: string;
     normalText: string;
-    wakachiText: string;
+    wakachiText?: string;
     networkType: string;
     graphType: string;
     searchNum: string;
@@ -92,6 +92,14 @@ export interface GraphRequest {
     ranking?: string;
     weights?: Record<string, number>;
     excludeDocument?: number;
+}
+
+/** /api/concentration の応答。累積は上位1語から順に並ぶ */
+export interface ConcentrationResponse {
+    documents: number;
+    proposed: number[];
+    baseline: number[];
+    words: Contribution[];
 }
 
 export interface LogRecord {

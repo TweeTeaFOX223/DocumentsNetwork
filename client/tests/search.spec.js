@@ -1,4 +1,4 @@
-import { changeGraphResponse, expect, generate, openWithGraph, sampleText, test, topResults, waitForGraph } from "./helpers.js";
+import { changeGraphResponse, expect, generate, openOptions, openWithGraph, sampleText, test, topResults, waitForGraph } from "./helpers.js";
 
 const weightOf = (page, word) => page.locator("#word-weight-list li")
     .filter({ has: page.getByText(word, { exact: true }) }).locator("select");
@@ -25,6 +25,7 @@ test("文章が空なら生成せず、理由を表示する", async ({ page }) 
 
 test("配置方法などの設定を変えると、送る内容と表示に反映する", async ({ page }) => {
     await openWithGraph(page);
+    await openOptions(page);
     await page.check('input[name="visual"][value="MDS"]');
     await page.check('input[name="graph"][value="MKNN"]');
     await page.check('input[name="num-k"][value="50"]');
@@ -38,6 +39,7 @@ test("配置方法などの設定を変えると、送る内容と表示に反�
 
 test("論文外の配置方法と縦横比の設定を送り、URLから元に戻せる", async ({ page, context }) => {
     await openWithGraph(page);
+    await openOptions(page);
     await page.check('input[name="visual"][value="KKCE"]');
     await page.check("#keep-aspect");
     expect(await generate(page)).toMatchObject({ networkType: "KKCE", keepAspect: true });
@@ -45,7 +47,8 @@ test("論文外の配置方法と縦横比の設定を送り、URLから元に�
     await expect(page.locator("#generation-status")).toContainText("「縦横比を保つ」");
     await expect(page.locator("#box-quality")).toContainText("配置の縦横比を保って描いています");
     // 散布図では、名前の一部が同じCEやKKと区別する
-    const colors = await page.locator("#box-quality .quality-legend i").evaluateAll((items) => items.map((item) => item.style.background));
+    const colors = await page.locator("#box-quality .quality-legend svg > *").evaluateAll((items) => items.map((item) => item.getAttribute("fill")));
+    expect(colors).toHaveLength(2);
     expect(new Set(colors).size).toBe(colors.length);
 
     const other = await context.newPage();
@@ -63,6 +66,7 @@ test("論文外の配置方法と縦横比の設定を送り、URLから元に�
 test("検索方法をBM25にすると順位が変わり、評価に注意書きを出す", async ({ page }) => {
     await openWithGraph(page);
     const before = await topResults(page);
+    await openOptions(page);
     await page.selectOption("#ranking", "BM25");
     expect((await generate(page)).ranking).toBe("BM25");
     expect(await topResults(page)).not.toEqual(before);
@@ -165,6 +169,8 @@ test("サーバーのエラーと接続の失敗を表示し、前のグラフ�
     await page.route("**/api/graph", (route) => route.fulfill({ status: 400, json: { error: "テスト用のエラー" } }));
     await page.click("#generate-button");
     await expect(page.locator("#generation-status")).toHaveText("グラフを生成できませんでした。テスト用のエラー");
+    // 前のグラフの代わりに、グラフの欄にも理由を表示する
+    await expect(page.locator("#box-network")).toHaveText("グラフを生成できませんでした。テスト用のエラー");
     await expect(page.locator("#box-network circle")).toHaveCount(0);
     await page.route("**/api/wakachi", (route) => route.abort());
     await page.click("#generate-button");
@@ -206,4 +212,42 @@ test("登録したデータに検索対象を切り替えられる", async ({ pa
     } finally {
         await request.delete(`/api/v1/collections/${name}`);
     }
+});
+
+test("生成ボタンは、設定を開かなくても画面に収まる", async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 650 });
+    await page.goto("/");
+    await expect(page.locator("#generate-button")).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('input[name="visual"][value="KK"]')).toBeHidden();
+    await expect(page.locator("#option-summary")).toHaveText("KK・KNN・100件");
+    await openOptions(page);
+    await page.check('input[name="num-k"][value="50"]');
+    await page.check("#keep-aspect");
+    await expect(page.locator("#option-summary")).toHaveText("KK・KNN・50件・縦横比を保つ");
+});
+
+test("文章や設定を変えると、図に反映していないことを表示する", async ({ page }) => {
+    const notice = page.locator("#generation-stale");
+    await openWithGraph(page);
+    await expect(notice).toBeHidden();
+    await openOptions(page);
+    await page.check('input[name="visual"][value="CE"]');
+    await expect(notice).toHaveText("設定を変更しました。もう一度生成すると、図に反映されます。");
+    await page.check('input[name="visual"][value="KK"]');
+    await expect(notice).toBeHidden();
+    await page.click("#word-weights summary");
+    await weightOf(page, "カメラ").selectOption("3");
+    await expect(notice).toContainText("設定を変更しました");
+    await page.locator("#query-text").press("End");
+    await page.locator("#query-text").pressSequentially("あ");
+    await expect(notice).toContainText("文章を変更しました");
+    await generate(page);
+    await expect(notice).toBeHidden();
+});
+
+test("スマホの幅では、生成後にグラフまで動かす", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWithGraph(page);
+    await expect(page.locator("#box-network")).toBeInViewport({ ratio: 0.5 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });

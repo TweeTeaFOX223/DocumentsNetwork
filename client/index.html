@@ -3,18 +3,22 @@
     <head>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>類似貢献度に基づく文書検索結果の可視化分析ツール</title>
+        <title>DocumentsNetwork - 似ている文書をネットワーク図で探す</title>
         <link rel="icon" href="data:,">
         <link rel="stylesheet" href="./css/base.css">
         <link rel="stylesheet" href="./css/form.css">
         <link rel="stylesheet" href="./css/graph.css">
         <link rel="stylesheet" href="./css/documents.css">
         <link rel="stylesheet" href="./css/panels.css">
+        <link rel="stylesheet" href="./css/compare.css">
         <script type="module" src="./js/main.js"></script>
     </head>
     <body>
         <header class="app-header">
-            <h1 class="app-title">類似貢献度に基づく文書検索結果の可視化分析ツール</h1>
+            <div class="app-heading">
+                <h1 class="app-title">DocumentsNetwork</h1>
+                <p class="app-subtitle">入力した文章に似ている文書を探し、ネットワーク図で表示します</p>
+            </div>
             <div class="app-links">
                 <details id="dataset-info" class="dataset-info" hidden>
                     <summary class="button is-basic"><span id="dataset-summary">データ</span></summary>
@@ -28,9 +32,9 @@
                         <p class="dataset-panel-note">データの形式と検証の内容は、説明書の「データの用意」（docs/data.md）で説明しています。サーバーを起動せずに検証だけ行うには、<code>documents-network check</code> を使います。</p>
                     </div>
                 </details>
+                <button id="open-usage-guide" class="button is-basic" type="button">使い方</button>
                 <button id="open-architecture-guide" class="button is-basic" type="button">アプリのシーケンス図</button>
                 <a id="map-link" class="button is-basic" href="./map.html">コーパス全体の地図（おまけ）</a>
-                <a class="button is-basic" href="https://github.com/o-zack-0390/DocumentsNetwork" target="_blank" rel="noopener noreferrer">リポジトリ/説明書</a>
             </div>
         </header>
 
@@ -52,6 +56,11 @@
                         <button type="button" class="sub-button" data-sample="スイーツ">スイーツ</button>
                         <button type="button" class="sub-button" data-sample="英語">英語</button>
                 </div>
+                <button id="generate-button" class="button is-primary generate-button" type="submit">グラフを生成</button>
+                <span id="generation-status" class="generation-status" role="status"></span>
+                <p id="generation-stale" class="generation-stale" role="status" hidden></p>
+                <button type="button" id="open-in-map" class="sub-button open-in-map" hidden>この文章を地図で見る</button>
+
                 <details id="word-weights" class="word-weights" hidden>
                     <summary>単語の重み<span id="word-weights-count"></span></summary>
                     <div class="word-weights-body">
@@ -62,49 +71,52 @@
                     </div>
                 </details>
 
-                <fieldset class="option-group">
-                    <legend class="form-heading">配置方法</legend>
-                    <div class="option-list">
-                        <label class="option-item"><input type="radio" name="visual" value="KK" checked>ばねモデル法(KK) <span class="option-badge">推奨</span></label>
-                        <label class="option-item"><input type="radio" name="visual" value="CE">クロスエントロピー法(CE)</label>
-                        <label class="option-item"><input type="radio" name="visual" value="MDS">多次元尺度法(MDS)</label>
-                        <label class="option-item"><input type="radio" name="visual" value="SE">スペクトラル法(SE)</label>
-                        <label class="option-item"><input type="radio" name="visual" value="KKCE">ばねモデル＋CE混合(KKCE) <span class="option-badge is-extra">論文外</span></label>
-                        <label class="option-item is-separated"><input type="checkbox" id="keep-aspect">縦横比を保つ <span class="option-badge is-extra">論文外</span></label>
-                        <label class="option-item"><input type="checkbox" id="remove-overlaps">配置後に重なりを除去 <span class="option-badge is-extra">論文外</span></label>
-                    </div>
-                </fieldset>
-                <fieldset class="option-group">
-                    <legend class="form-heading">グラフの種類</legend>
-                    <div class="option-list">
-                        <label class="option-item"><input type="radio" name="graph" value="KNN" checked>K最近傍法(KNN) <span class="option-badge">推奨</span></label>
-                        <label class="option-item"><input type="radio" name="graph" value="MST">最小全域法(MST)</label>
-                        <label class="option-item"><input type="radio" name="graph" value="HML">MST-hML法(HML)</label>
-                        <label class="option-item"><input type="radio" name="graph" value="MKNN">相互K近傍＋MST(MKNN) <span class="option-badge is-extra">論文外</span></label>
-                    </div>
-                </fieldset>
+                <details id="option-details" class="option-details">
+                    <summary>詳しい設定<span id="option-summary" class="option-summary"></span></summary>
+                    <div class="option-details-body">
+                        <fieldset class="option-group">
+                            <legend class="form-heading">配置方法</legend>
+                            <div class="option-list">
+                                <label class="option-item"><input type="radio" name="visual" value="KK" checked>ばねモデル法(KK) <span class="option-badge">推奨</span></label>
+                                <label class="option-item"><input type="radio" name="visual" value="CE">クロスエントロピー法(CE)</label>
+                                <label class="option-item"><input type="radio" name="visual" value="MDS">多次元尺度法(MDS)</label>
+                                <label class="option-item"><input type="radio" name="visual" value="SE">スペクトラル法(SE)</label>
+                                <label class="option-item"><input type="radio" name="visual" value="KKCE">ばねモデル＋CE混合(KKCE) <span class="option-badge is-extra">論文外</span></label>
+                                <label class="option-item is-separated"><input type="checkbox" id="keep-aspect">縦横比を保つ <span class="option-badge is-extra">論文外</span></label>
+                                <label class="option-item"><input type="checkbox" id="remove-overlaps">配置後に重なりを除去 <span class="option-badge is-extra">論文外</span></label>
+                            </div>
+                        </fieldset>
+                        <fieldset class="option-group">
+                            <legend class="form-heading">グラフの種類</legend>
+                            <div class="option-list">
+                                <label class="option-item"><input type="radio" name="graph" value="KNN" checked>K最近傍法(KNN) <span class="option-badge">推奨</span></label>
+                                <label class="option-item"><input type="radio" name="graph" value="MST">最小全域木(MST)</label>
+                                <label class="option-item"><input type="radio" name="graph" value="HML">MST-hML法(HML)</label>
+                                <label class="option-item"><input type="radio" name="graph" value="MKNN">相互K近傍＋MST(MKNN) <span class="option-badge is-extra">論文外</span></label>
+                            </div>
+                        </fieldset>
 
-                <div class="option-group">
-                    <label class="form-heading" for="ranking">検索方法</label>
-                    <select id="ranking" class="ranking-select" aria-describedby="ranking-note">
-                        <option value="TFIDF" selected>TF-IDF（論文の方法）</option>
-                        <option value="BM25">BM25（論文外）</option>
-                        <option value="HYBRID" disabled>BM25＋意味（論文外）</option>
-                    </select>
-                    <p id="ranking-note" class="option-note" hidden></p>
-                </div>
-                <fieldset class="option-group">
-                    <legend class="form-heading">検索件数（推奨は100件）</legend>
-                    <div class="option-list is-row">
-                        <label class="option-item"><input type="radio" name="num-k" value="50">50</label>
-                        <label class="option-item"><input type="radio" name="num-k" value="100" checked>100</label>
-                        <label class="option-item"><input type="radio" name="num-k" value="150">150</label>
-                        <label class="option-item"><input type="radio" name="num-k" value="200">200</label>
+                        <div class="option-group">
+                            <label class="form-heading" for="ranking">検索方法</label>
+                            <select id="ranking" class="ranking-select" aria-describedby="ranking-note">
+                                <option value="TFIDF" selected>TF-IDF（論文の方法）</option>
+                                <option value="BM25">BM25（論文外）</option>
+                                <option value="HYBRID" disabled>BM25＋意味（論文外）</option>
+                            </select>
+                            <p id="ranking-note" class="option-note" hidden></p>
+                        </div>
+                        <fieldset class="option-group">
+                            <legend class="form-heading">検索件数（推奨は100件）</legend>
+                            <p class="option-note">入力した文章も1件と数えます。100件なら、似ている文書は最大99件です。</p>
+                            <div class="option-list is-row">
+                                <label class="option-item"><input type="radio" name="num-k" value="50">50</label>
+                                <label class="option-item"><input type="radio" name="num-k" value="100" checked>100</label>
+                                <label class="option-item"><input type="radio" name="num-k" value="150">150</label>
+                                <label class="option-item"><input type="radio" name="num-k" value="200">200</label>
+                            </div>
+                        </fieldset>
                     </div>
-                </fieldset>
-
-                <button id="generate-button" class="button is-primary generate-button" type="submit">グラフを生成</button>
-                <span id="generation-status" class="generation-status" role="status"></span>
+                </details>
             </form>
 
             <div class="app-main">
@@ -131,6 +143,7 @@
                 <div class="tab-list" role="tablist" aria-label="グラフの詳細">
                     <button type="button" id="tab-quality" class="tab-button" role="tab" aria-selected="true" aria-controls="box-quality">評価</button>
                     <button type="button" id="tab-log" class="tab-button" role="tab" aria-selected="false" aria-controls="box-log" tabindex="-1">ログ・実験</button>
+                    <button type="button" id="tab-compare" class="tab-button" role="tab" aria-selected="false" aria-controls="box-compare" tabindex="-1">手法の比較</button>
                 </div>
                 <section id="box-quality" class="tab-panel" role="tabpanel" aria-labelledby="tab-quality"></section>
                 <section id="box-log" class="tab-panel" role="tabpanel" aria-labelledby="tab-log" hidden>
@@ -172,8 +185,80 @@
                         </div>
                     </div>
                 </section>
+                <section id="box-compare" class="tab-panel" role="tabpanel" aria-labelledby="tab-compare" hidden>
+                    <div class="compare-panel">
+                        <h3>手法の比較</h3>
+                        <p class="compare-note">もとになった研究の2つの実験と同じ形の比較を、このデータで行います。1つの文章だけで配置方法を見比べることもできます。上に表示中の図と通信ログには影響しません。</p>
+                        <fieldset class="compare-source">
+                            <legend>使う文章</legend>
+                            <label class="option-item"><input type="radio" name="compare-source" value="input" checked>入力中の文章</label>
+                            <label class="option-item"><input type="radio" name="compare-source" value="random">検索対象のデータから無作為に選ぶ</label>
+                            <div class="compare-source-detail" data-source="random" hidden>
+                                <label for="compare-count">文章の数</label>
+                                <input type="number" id="compare-count" min="1" max="20" value="8">
+                                <button type="button" id="compare-reshuffle" class="sub-button" hidden>選び直す</button>
+                                <span class="option-note">2つの比較には、同じ文章を使います。</span>
+                            </div>
+                            <label class="option-item"><input type="radio" name="compare-source" value="files">ファイルを選ぶ</label>
+                            <div class="compare-source-detail" data-source="files" hidden>
+                                <label class="sr-only" for="compare-files">比較に使うファイル</label>
+                                <input type="file" id="compare-files" accept=".csv,.txt,text/csv,text/plain" multiple>
+                                <span class="option-note">1つのファイルを1つの文章として使います。20個まで選べます。</span>
+                            </div>
+                        </fieldset>
+                        <div class="query-actions">
+                            <button type="button" id="run-layout-comparison" class="button is-primary">配置方法を比べる</button>
+                            <button type="button" id="run-concentration" class="button is-primary">単語の集まり方を比べる</button>
+                            <button type="button" id="cancel-comparison" class="button" hidden>中止</button>
+                        </div>
+                        <p id="compare-status" class="generation-status" role="status"></p>
+                    </div>
+                    <section id="layout-comparison" class="compare-panel" aria-labelledby="layout-comparison-title" hidden></section>
+                    <section id="concentration" class="compare-panel" aria-labelledby="concentration-title" hidden></section>
+                </section>
             </div>
         </main>
+
+        <section id="usage-modal" class="architecture-modal" aria-hidden="true">
+            <div class="architecture-modal-dialog is-narrow" role="dialog" aria-modal="true" aria-labelledby="usage-modal-title">
+                <div class="architecture-modal-header">
+                    <div id="usage-modal-title" class="architecture-modal-title">使い方</div>
+                    <button id="close-usage-guide" class="button" type="button">閉じる</button>
+                </div>
+                <div class="usage-body">
+                    <h4>基本の流れ</h4>
+                    <ol>
+                        <li>「クエリ文書」に、探したい内容の文章を入力します。「例」のボタンを押すと、サンプルの文章が入ります。</li>
+                        <li>「グラフを生成」を押します。設定は、最初から推奨のものが選ばれています。</li>
+                        <li>図の丸か「検索結果」の文書を選ぶと、似ている理由になった単語と本文が表示されます。</li>
+                        <li>さらに調べるときは、「この文書に似た文書を探す」を押すか、「単語の重み」で単語を除いたり重視したりします。</li>
+                    </ol>
+                    <h4>図の見方</h4>
+                    <dl class="usage-list">
+                        <dt>丸</dt><dd>1つの文書。赤い枠の丸は、入力した文章です。</dd>
+                        <dt>丸の色</dt><dd>説明語（入力した文章と似ている理由になった単語のうち、割合が最も大きいもの）。図の上の凡例を押すと、その説明語の文書だけを強調します。</dd>
+                        <dt>線</dt><dd>似ている理由が近い文書どうしのつながり。</dd>
+                    </dl>
+                    <p>図は、ホイールで拡大・縮小、ドラッグで移動できます。</p>
+                    <h4>詳しい設定</h4>
+                    <dl class="usage-list">
+                        <dt>配置方法</dt><dd>丸をどこに置くかの計算方法。</dd>
+                        <dt>グラフの種類</dt><dd>どの文書どうしを線で結ぶかの決め方。</dd>
+                        <dt>検索方法</dt><dd>似ている文書の順位の計算方法。</dd>
+                        <dt>検索件数</dt><dd>図に表示する文書の数。入力した文章も1件と数えます。</dd>
+                    </dl>
+                    <p>「論文外」と書かれた設定は、もとになった研究の方法にはなく、このアプリで追加したものです。</p>
+                    <h4>図の下のタブ</h4>
+                    <dl class="usage-list">
+                        <dt>評価</dt><dd>表示中の図の見やすさを、数値で表示します。</dd>
+                        <dt>ログ・実験</dt><dd>サーバーとの通信の記録と、設定の全組み合わせの一括実行です。</dd>
+                        <dt>手法の比較</dt><dd>複数の文章で配置方法を比べ、少ない単語に似ている理由が集まることを確かめます。</dd>
+                    </dl>
+                    <h4>保存と共有</h4>
+                    <p>図はSVG、検索結果はCSVで保存できます。生成した後のURLを開くと、同じ文章と設定で図を作り直します。検索対象のデータの内容は、画面右上の「データ」で確かめられます。</p>
+                </div>
+            </div>
+        </section>
 
         <section id="architecture-modal" class="architecture-modal" aria-hidden="true">
             <div class="architecture-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="architecture-modal-title">
@@ -196,6 +281,7 @@
                             <li><strong>分かち書き（<code>/api/wakachi</code>）</strong>: クエリ文書を前処理し、内蔵の IPADIC 辞書で単語に分けます。</li>
                             <li><strong>グラフ生成（<code>/api/graph</code>）</strong>: 索引で見つけた類似文書から構成グラフを作り、座標を計算して JSON で返します。</li>
                             <li><strong>索引</strong>: 起動時に <code>0_data</code> のデータ（フォルダ形式、CSV形式、<code>uid.txt</code>・<code>doc.txt</code>・<code>wakachi.txt</code> の3ファイル形式）を読み込んで検証し、索引を作ってメモリ上に保持します。類似文書の検索と、類似貢献度の計算を行います。分かち書きがなければ、内蔵の解析器で本文から生成します。検証の結果は、画面右上の「データ」に表示します。<code>/api/v1/collections</code> でデータを名前付きで登録すると（コレクション）、<code>0_collections</code> に保存し、「データ」で検索対象を切り替えられます。</li>
+                            <li><strong>単語の集まり方の比較（<code>/api/concentration</code>）</strong>: 「手法の比較」で、類似貢献度と比較法の累積を計算します。配置方法の比較には、グラフ生成と同じ <code>/api/graph</code> を使います。</li>
                             <li><strong>外部アプリ向けのAPI（<code>/api/v1</code>）</strong>: 同じ索引と計算を、ほかのアプリから使うための入口です。この画面では使いません。分かち書きもまとめて行うため、1回の呼び出しで結果が返ります。</li>
                             <li><strong>コーパス全体の地図（<code>/map.html</code>、おまけ）</strong>: 検索対象の全文書を1枚に配置する別の画面です。研究の手法と評価（<code>cv</code>、<code>on</code>）は使いません。地図は最初に開いたときに計算し、サーバーを止めるか、そのコレクションがメモリから外れるまで保持します。</li>
                         </ul>

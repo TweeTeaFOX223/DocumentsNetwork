@@ -53,3 +53,26 @@ test("スマホの幅でも横にはみ出さない", async ({ page }) => {
     await openMap(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
+
+test("文章を、検索結果の画面と地図の間で引き継ぐ", async ({ page }) => {
+    // URLに残す長さの上限を超える文章も引き継ぐ
+    const text = `${sampleText.repeat(20)}\n「引用」と&記号`;
+    await page.goto("/");
+    await expect(page.locator("#open-in-map")).toBeHidden();
+    await page.fill("#query-text", text);
+    await page.click("#open-in-map");
+    await expect(page.locator("#search-status")).toContainText("似ている文書100件", { timeout: 60_000 });
+    await expect(page.locator("#query-text")).toHaveValue(text);
+    await page.fill("#query-text", sampleText);
+    await page.click("#open-in-search");
+    await waitForGraph(page);
+    await expect(page.locator("#query-text")).toHaveValue(sampleText);
+});
+
+test("URLの文書の番号で地図を検索し、番号がなければ理由を表示する", async ({ page }) => {
+    await openMap(page, "/map.html#doc=1");
+    await expect(page.locator("#result-list button").first()).toContainText("1位dokujo-tsushin-4778030.txt");
+    await page.goto("about:blank");
+    await openMap(page, "/map.html#doc=99999");
+    await expect(page.locator("#search-status")).toHaveText("URLで指定された文書（99999番）を読み込めませんでした。");
+});

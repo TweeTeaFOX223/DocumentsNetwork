@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { expect, openWithGraph, readDownload, sampleText, test } from "./helpers.js";
+import { expect, openOptions, openWithGraph, readDownload, sampleText, test } from "./helpers.js";
 
 const JSZip = createRequire(import.meta.url)("jszip");
 
@@ -27,11 +27,23 @@ test("シーケンス図を開いて閉じられる", async ({ page }) => {
     await expect(page.locator("#open-architecture-guide")).toBeFocused();
 });
 
+test("使い方を画面の中で読め、外部のページへのリンクはない", async ({ page }) => {
+    await page.goto("/");
+    await page.click("#open-usage-guide");
+    await expect(page.locator("#usage-modal")).toContainText("基本の流れ");
+    await expect(page.locator("#close-usage-guide")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#usage-modal")).toBeHidden();
+    await expect(page.locator("#open-usage-guide")).toBeFocused();
+    await expect(page.locator('a[href^="http"]')).toHaveCount(0);
+});
+
 test("全設定の実験を最後まで実行し、80通りの結果を保存する", async ({ page }) => {
     test.setTimeout(180_000);
     page.on("dialog", (dialog) => dialog.accept());
     await page.goto("/");
     await page.fill("#query-text", sampleText);
+    await openOptions(page);
     await page.selectOption("#ranking", "BM25");
     await page.click("#tab-log");
     const download = page.waitForEvent("download", { timeout: 170_000 });

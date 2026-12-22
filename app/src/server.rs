@@ -33,6 +33,10 @@ const MAX_NODES: usize = 1000;
 /// 重みを変えられる単語の数と、倍率の上限
 const MAX_WEIGHTS: usize = 100;
 const MAX_WEIGHT: f64 = 10.0;
+/// 貢献度の集まり方と一緒に返す単語の数
+const CONCENTRATION_WORDS: usize = 10;
+/// 似ている文書がないときの説明
+const NO_SIMILAR_DOCUMENTS: &str = "クエリ文書と共通する単語を持つ文書が見つかりませんでした。";
 
 /// 実行ファイルに埋め込む画面のファイル。デバッグビルドでは、実行時にディスクから読む。
 #[derive(rust_embed::Embed)]
@@ -188,6 +192,27 @@ impl Contribution {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ConcentrationRequest {
+    normal_text: String,
+    search_num: String,
+    #[serde(default)]
+    collection: Option<String>,
+    /// 結果に含めない文書のデータ内の順番(1始まり)
+    #[serde(default)]
+    exclude_document: Option<usize>,
+}
+
+/// 類似貢献度の集まり方。累積は、上位1語から順に並ぶ。
+#[derive(Serialize)]
+struct ConcentrationResponse {
+    documents: usize,
+    proposed: Vec<f64>,
+    baseline: Vec<f64>,
+    words: Vec<Contribution>,
+}
+
 /// 検索結果から作ったグラフと、その配置。
 pub struct Placement {
     pub graph: Graph,
@@ -211,6 +236,7 @@ pub fn router(app: Arc<App>, access: Access) -> Router {
     Router::new()
         .route("/api/wakachi", post(wakachi))
         .route("/api/graph", post(graph_api))
+        .route("/api/concentration", post(concentration_api))
         .route("/api/dataset", get(dataset_api))
         .route("/api/map", get(map_api))
         .route("/api/map/documents/{id}", get(map_document))
@@ -278,6 +304,14 @@ async fn wakachi(State(app): State<Arc<App>>, Json(request): Json<WakachiRequest
 
 async fn graph_api(State(app): State<Arc<App>>, Json(request): Json<GraphRequest>) -> Response {
     run(move || app.generate(request)).await
+}
+
+/// 検索結果での、類似貢献度の集まり方(画面の「手法の比較」で使う)。
+async fn concentration_api(
+    State(app): State<Arc<App>>,
+    Json(request): Json<ConcentrationRequest>,
+) -> Response {
+    run(move || app.concentration(request)).await
 }
 
 #[derive(Deserialize)]
@@ -472,6 +506,21 @@ where
     (status, Json(json!({ "error": message }))).into_response()
 }
 
+/// 画面用のAPIの、検索件数の指定を読み取る。
+fn parse_limit(value: &str) -> Result<usize, BadRequest> {
+    value
+        .parse()
+        .ok()
+        .filter(|n| (2..=MAX_NODES).contains(n))
+        .ok_or_else(|| BadRequest(format!("searchNumの値が不正です: {value}")))
+}
+
+/// 1始まりの文書の番号を、0始まりに直す。
+fn parse_exclude(id: Option<usize>) -> Result<Option<usize>, BadRequest> {
+    id.map(|id| id.checked_sub(1).ok_or_else(|| BadRequest("excludeDocumentの値が不正です: 0".to_owned())))
+        .transpose()
+}
+
 impl App {
     /// `dataset`を`default`のコレクションにする。APIで登録したデータの保存先は、
     /// `collections.open_store`で後から決める。
@@ -549,44 +598,58 @@ impl App {
         Placement { graph, points, seed }
     }
 
+    fn required_collection(&self, name: Option<&str>) -> Result<Arc<Collection>, BadRequest> {
+        self.collection(name).map_err(BadRequest)?.ok_or_else(|| {
+            BadRequest(format!(
+                "検索対象のデータが見つかりません: {}",
+                name.unwrap_or(crate::collection::DEFAULT)
+            ))
+        })
+    }
+
+    fn concentration(&self, request: ConcentrationRequest) -> Result<ConcentrationResponse, BadRequest> {
+        let limit = parse_limit(&request.search_num)?;
+        let exclude = parse_exclude(request.exclude_document)?;
+        let words = self.tokenizer.wakachi(&request.normal_text).map_err(BadRequest)?;
+        let collection = self.required_collection(request.collection.as_deref())?;
+        let result = collection
+            .dataset
+            .index
+            .concentration(&words, limit, exclude, CONCENTRATION_WORDS)
+            .ok_or_else(|| BadRequest(NO_SIMILAR_DOCUMENTS.to_owned()))?;
+        // グラフに描くだけなので、小数点以下5桁に丸めて応答を小さくする
+        let round = |values: Vec<f64>| values.into_iter().map(|v| (v * 1e5).round() / 1e5).collect();
+        Ok(ConcentrationResponse {
+            documents: result.documents,
+            proposed: round(result.proposed),
+            baseline: round(result.baseline),
+            words: Contribution::of(&result.words),
+        })
+    }
+
     pub fn generate(&self, request: GraphRequest) -> Result<GraphResponse, BadRequest> {
         let invalid = |name: &str, value: &str| BadRequest(format!("{name}の値が不正です: {value}"));
         let layout_type = LayoutType::parse(&request.network_type)
             .ok_or_else(|| invalid("networkType", &request.network_type))?;
         let graph_type = GraphType::parse(&request.graph_type)
             .ok_or_else(|| invalid("graphType", &request.graph_type))?;
-        let limit = request
-            .search_num
-            .parse()
-            .ok()
-            .filter(|n| (2..=MAX_NODES).contains(n))
-            .ok_or_else(|| invalid("searchNum", &request.search_num))?;
+        let limit = parse_limit(&request.search_num)?;
         let ranking = match &request.ranking {
             Some(name) => Ranking::parse(name).ok_or_else(|| invalid("ranking", name))?,
             None => Ranking::default(),
         };
-        let exclude = match request.exclude_document {
-            Some(id) => Some(id.checked_sub(1).ok_or_else(|| invalid("excludeDocument", "0"))?),
-            None => None,
-        };
+        let exclude = parse_exclude(request.exclude_document)?;
 
         let wakachi = match request.wakachi_text {
             Some(text) => text,
             None => self.tokenizer.wakachi(&request.normal_text).map_err(BadRequest)?,
         };
-        let collection = self.collection(request.collection.as_deref()).map_err(BadRequest)?.ok_or_else(|| {
-            BadRequest(format!(
-                "検索対象のデータが見つかりません: {}",
-                request.collection.as_deref().unwrap_or(crate::collection::DEFAULT)
-            ))
-        })?;
+        let collection = self.required_collection(request.collection.as_deref())?;
         let dataset = &collection.dataset;
         let conditions = Conditions { ranking, weights: request.weights, exclude };
         let result = self.search(&collection, &wakachi, limit, conditions).map_err(BadRequest)?;
         if result.hits.len() < 2 {
-            return Err(BadRequest(
-                "クエリ文書と共通する単語を持つ文書が見つかりませんでした。".to_owned(),
-            ));
+            return Err(BadRequest(NO_SIMILAR_DOCUMENTS.to_owned()));
         }
 
         let placement = self.place(

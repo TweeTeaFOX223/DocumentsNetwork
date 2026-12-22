@@ -1,10 +1,30 @@
-const qualityVisualColorMap = {
-    SE: "#d45555",
-    MDS: "#2b7a78",
-    CE: "#3b82a6",
-    KK: "#8b5fbf",
-    KKCE: "#d98a1f"
+// 配置方法の色と形。色は、色覚の違いがあっても、どの2色の組み合わせも見分けられるように選んだ。
+// 点が重なっても区別できるように、形も変える。形は、半径1の円とほぼ同じ面積の多角形で、KKは円にする
+const visualMarks = {
+    SE: { color: "#f8557e", shape: [[-0.89, -0.89], [0.89, -0.89], [0.89, 0.89], [-0.89, 0.89]] },
+    MDS: { color: "#9e7520", shape: [[0, -1.4], [1.25, 0.85], [-1.25, 0.85]] },
+    CE: { color: "#04a3a7", shape: [[0, -1.3], [1.3, 0], [0, 1.3], [-1.3, 0]] },
+    KK: { color: "#594beb", shape: null },
+    KKCE: { color: "#256127", shape: [[0, 1.4], [1.25, -0.85], [-1.25, -0.85]] }
 };
+
+/* 配置方法を表す点のSVGを作る関数 */
+function renderVisualMark(visual, x, y, radius, attributes)
+{
+    const { color, shape } = visualMarks[normalizeQualityVisualKey(visual)] || { color: "#667788", shape: null };
+    if (!shape) return `<circle cx="${x}" cy="${y}" r="${radius}" fill="${color}" ${attributes}></circle>`;
+    const points = shape.map(([dx, dy]) => `${x + dx * radius},${y + dy * radius}`).join(" ");
+    return `<polygon points="${points}" fill="${color}" ${attributes}></polygon>`;
+}
+
+/* 0から最大値までを、切りのよい間隔で5つ前後に分けた目盛りを返す関数 */
+export function getTicks(max)
+{
+    const rough = max / 5;
+    const power = 10 ** Math.floor(Math.log10(rough));
+    const step = [1, 2, 2.5, 5, 10].map((n) => n * power).find((n) => n >= rough);
+    return Array.from({ length: Math.ceil(max / step - 1e-9) + 1 }, (_, i) => Number((i * step).toPrecision(12)));
+}
 
 function normalizeQualityVisualKey(visual)
 {
@@ -18,7 +38,7 @@ function normalizeQualityVisualKey(visual)
     return String(visual || "?");
 }
 
-function escapeQualityHtml(text)
+export function escapeQualityHtml(text)
 {
     return String(text || "")
         .replace(/&/g, "&amp;")
@@ -168,7 +188,6 @@ export function getQualitySeriesFromLogs(requestLogs)
             if (!metrics) return null;
             const generation = log.generation || {};
             const visual = generation.visual || log.request?.networkType || "?";
-            const visualKey = normalizeQualityVisualKey(visual);
             const label = [
                 visual,
                 generation.graph || log.request?.graphType || "?",
@@ -185,14 +204,14 @@ export function getQualitySeriesFromLogs(requestLogs)
                 label,
                 fileName: generation.fileName || log.request?.name || "?",
                 visual,
-                visualKey,
                 isLatest: index === requestLogs.length - 1
             };
         })
         .filter(Boolean);
 }
 
-export function renderQualityScatter(points)
+/* cvとonの散布図のHTMLを作る関数。isLatestの点は、縁を黒くして最も手前に描く */
+export function renderQualityScatter(points, title = "蓄積されたグラフの比較散布図")
 {
     if (!points.length) {
         return `<div class="quality-empty">評価対象のグラフがまだありません。</div>`;
@@ -205,63 +224,57 @@ export function renderQualityScatter(points)
     const plotHeight = height - margin.top - margin.bottom;
     const maxCv = Math.max(1, ...points.map((point) => point.cv));
     const maxOverlap = Math.max(1, ...points.map((point) => point.overlapPairs));
-    const xMax = maxCv * 1.1;
-    const yMax = Math.max(1, maxOverlap * 1.1);
-    const xTicks = 4;
-    const yTicks = 4;
+    const xTicks = getTicks(maxCv * 1.05);
+    const yTicks = getTicks(maxOverlap * 1.05);
+    const xMax = xTicks[xTicks.length - 1];
+    const yMax = yTicks[yTicks.length - 1];
 
     const xPos = (value) => margin.left + (value / xMax) * plotWidth;
     const yPos = (value) => margin.top + plotHeight - (value / yMax) * plotHeight;
 
-    const xGrid = Array.from({ length: xTicks + 1 }, (_, i) => {
-        const value = (xMax / xTicks) * i;
+    const xGrid = xTicks.map((value) => {
         const x = xPos(value);
         return `
             <line x1="${x}" y1="${margin.top}" x2="${x}" y2="${margin.top + plotHeight}" stroke="#e3e8ee" stroke-width="1"></line>
-            <text x="${x}" y="${height - 18}" text-anchor="middle" font-size="11" fill="#667788">${value.toFixed(1)}</text>
+            <text x="${x}" y="${height - 18}" text-anchor="middle" font-size="12" fill="#556576">${value}</text>
         `;
     }).join("");
-    const yGrid = Array.from({ length: yTicks + 1 }, (_, i) => {
-        const value = (yMax / yTicks) * i;
+    const yGrid = yTicks.map((value) => {
         const y = yPos(value);
         return `
             <line x1="${margin.left}" y1="${y}" x2="${margin.left + plotWidth}" y2="${y}" stroke="#e3e8ee" stroke-width="1"></line>
-            <text x="${margin.left - 16}" y="${y + 4}" text-anchor="end" font-size="11" fill="#667788">${value.toFixed(1)}</text>
+            <text x="${margin.left - 16}" y="${y + 4}" text-anchor="end" font-size="12" fill="#556576">${value}</text>
         `;
     }).join("");
     const legendItems = Array.from(new Set(points.map((point) => point.visual)))
-        .map((visual) => {
-            const color = qualityVisualColorMap[normalizeQualityVisualKey(visual)] || "#667788";
-            return `
-                <span><i style="background: ${color}"></i>${escapeQualityHtml(visual)}</span>
-            `;
-        }).join("");
+        .map((visual) => `
+            <span><svg viewBox="-8 -8 16 16" width="14" height="14" aria-hidden="true">${renderVisualMark(visual, 0, 0, 5.5, "")}</svg>${escapeQualityHtml(visual)}</span>
+        `).join("");
+    const hasLatest = points.some((point) => point.isLatest);
 
     const dots = points.map((point) => {
         const x = xPos(point.cv);
         const y = yPos(point.overlapPairs);
-        const baseFill = qualityVisualColorMap[point.visualKey] || "#667788";
-        const fill = baseFill;
         const radius = point.isLatest ? 6 : 4.5;
         const stroke = point.isLatest ? "#111111" : "#ffffff";
         const strokeWidth = point.isLatest ? 2 : 1.2;
         return `
             <g>
-                <title>${escapeQualityHtml(`file=${point.fileName} | ${point.label} | cv=${point.cv.toFixed(2)} | on=${point.overlapPairs}`)}</title>
-                <circle cx="${x}" cy="${y}" r="${radius}" fill="${fill}" fill-opacity="0.92" stroke="${stroke}" stroke-width="${strokeWidth}"></circle>
+                <title>${escapeQualityHtml(`${point.fileName}\n${point.label}\ncv ${point.cv.toFixed(2)}、on ${point.overlapPairs}`)}</title>
+                ${renderVisualMark(point.visual, x, y, radius, `stroke="${stroke}" stroke-width="${strokeWidth}"`)}
             </g>
         `;
     }).join("");
 
     return `
         <div class="quality-scatter-wrap">
-            <div class="quality-scatter-title">蓄積されたグラフの比較散布図（左下ほど高評価）</div>
+            <div class="quality-scatter-title">${escapeQualityHtml(title)}（左下ほど高評価）</div>
             <div class="quality-legend">
                 <strong>凡例</strong>
                 ${legendItems}
-                <span><i class="is-latest"></i>最新生成</span>
+                ${hasLatest ? `<span><i class="is-latest"></i>最新生成</span>` : ""}
             </div>
-            <svg class="quality-scatter-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="visualization quality scatter plot">
+            <svg class="quality-scatter-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeQualityHtml(title)}。横軸はcv、縦軸はon">
                 ${xGrid}
                 ${yGrid}
                 <rect x="${margin.left}" y="${margin.top}" width="${plotWidth}" height="${plotHeight}" fill="transparent" stroke="#9cadbd" stroke-width="1.5"></rect>

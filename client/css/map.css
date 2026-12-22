@@ -178,6 +178,10 @@
 .metrics-table tr.is-current td {
     font-weight: 700;
 }
+.open-in-search {
+    width: 100%;
+    margin-top: 8px;
+}
 .small-note {
     margin: 8px 0 0 0;
     color: var(--text-muted);
