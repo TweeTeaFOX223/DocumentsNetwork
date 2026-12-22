@@ -119,9 +119,9 @@ test("論文外の設定まで含めて、すべての組み合わせを1回ず�
     await page.fill("#query-text", sampleText);
     await page.click("#tab-log");
     await page.uncheck("#experiment-save-zip");
-    await page.check("#experiment-all-options");
+    await page.check('input[name="experiment-scope"][value="all"]');
     // テストのサーバーでは、意味を使う検索方法は使えない
-    await expect(page.locator("#experiment-plan")).toContainText("5,120通り");
+    await expect(page.locator("#run-all-combinations")).toContainText("(5,120通り)");
     await expect(page.locator("#experiment-plan")).toContainText("検索方法2（TF-IDF、BM25）");
     await page.click("#run-all-combinations");
     await expect(page.locator("#generation-status")).toHaveText("全設定の実験が完了しました (5,120/5,120)", { timeout: 170_000 });
@@ -136,6 +136,29 @@ test("論文外の設定まで含めて、すべての組み合わせを1回ず�
     await expect(page.locator("#save-all-logs")).toHaveText("すべてのログを保存 (1)");
     await expect(page.locator("#experiment-results .quality-scatter-svg g")).toHaveCount(5120);
     await expect(page.locator("#experiment-results tbody tr")).toHaveCount(25);
+});
+
+test("論文の方法だけを選ぶと、論文外の設定を使わずに48通りを試す", async ({ page }) => {
+    page.on("dialog", (dialog) => dialog.accept());
+    await reuseGraphResponse(page);
+    await page.goto("/");
+    await page.fill("#query-text", sampleText);
+    // 詳しい設定で論文外の設定を選んでいても、使わない
+    await openOptions(page);
+    await page.check("#keep-aspect");
+    await page.selectOption("#ranking", "BM25");
+    await page.click("#tab-log");
+    await page.uncheck("#experiment-save-zip");
+    await page.check('input[name="experiment-scope"][value="paper"]');
+    await expect(page.locator("#run-all-combinations")).toHaveText("入力中のクエリ文書で全設定の実験(48通り)を実行");
+    await page.click("#run-all-combinations");
+    await expect(page.locator("#generation-status")).toHaveText("全設定の実験が完了しました (48/48)", { timeout: 60_000 });
+    const sent = (await page.evaluate(() => window.sentGraphs)).map((body) => JSON.parse(body));
+    expect(new Set(sent.map(({ networkType, graphType, searchNum }) => `${networkType}_${graphType}_${searchNum}`)).size).toBe(48);
+    expect(new Set(sent.map(({ networkType }) => networkType))).toEqual(new Set(["SE", "MDS", "CE", "KK"]));
+    expect(new Set(sent.map(({ graphType }) => graphType))).toEqual(new Set(["MST", "KNN", "HML"]));
+    // 論文の方法から変えていない条件は、送らない
+    expect(sent.every((body) => !body.removeOverlaps && !("keepAspect" in body) && !("ranking" in body) && !("weights" in body))).toBe(true);
 });
 
 test("散布図の凡例で、設定ごとの色分けと絞り込みができる", async ({ page }) => {

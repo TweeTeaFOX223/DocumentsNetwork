@@ -14,7 +14,7 @@ import { generateNetWork, getWakachiSentence } from "./request.js";
 import { store } from "./store.js";
 import { createZip } from "./zip.js";
 
-// 「論文外の設定もすべて試す」で、ありとなしの両方を試す設定
+// 論文外のオプション。「論文外の設定もすべて」では、ありとなしの両方を試す
 const extraKeys = ["blendSimilarity", "keepAspect", "stableLayout", "removeOverlaps", "distinctKeywords"];
 // 結果の表とCSVに出す評価の値
 const metricList = [
@@ -87,16 +87,24 @@ function hideExperimentProgressPopup()
     popup.classList.add("is-hidden");
 }
 
-/* 試す設定の組み合わせを、すべて返す関数 */
-function getCombinations(base, isAllOptions)
+/* 選んでいる「試す設定」を返す関数。paperは論文の方法だけ、basicは配置方法・グラフの種類・検索件数、allは論文外の設定もすべて */
+function getScope()
 {
+    return find('input[name="experiment-scope"]:checked', HTMLInputElement).value;
+}
+
+/* 試す設定の組み合わせを、すべて返す関数 */
+function getCombinations(base, scope)
+{
+    const isPaper = scope === "paper";
     const rankings = [...find("#ranking", HTMLSelectElement).options].filter((item) => !item.disabled).map((item) => item.value);
     const choices = {
-        visual: Object.keys(visualLabelMap),
-        graph: Object.keys(graphLabelMap),
+        visual: Object.keys(visualLabelMap).filter((visual) => !isPaper || visual !== "KKCE"),
+        graph: Object.keys(graphLabelMap).filter((graph) => !isPaper || graph !== "MKNN"),
         search: ["50", "100", "150", "200"],
-        ranking: isAllOptions ? rankings : [base.ranking],
-        ...Object.fromEntries(extraKeys.map((key) => [key, isAllOptions ? [false, true] : [base[key]]]))
+        ranking: { paper: ["TFIDF"], basic: [base.ranking], all: rankings }[scope],
+        ...Object.fromEntries(extraKeys.map((key) => [key, { paper: [false], basic: [base[key]], all: [false, true] }[scope]])),
+        weights: [isPaper ? {} : base.weights]
     };
     return Object.entries(choices).reduce(
         (options, [key, values]) => options.flatMap((option) => values.map((value) => ({ ...option, [key]: value }))),
@@ -109,34 +117,38 @@ const formatCount = (count) => count.toLocaleString("ja-JP");
 /* 選んでいる内容に合わせて、組み合わせの数とボタンの文字を表示する関数 */
 export function updateExperimentForm()
 {
-    const isAllOptions = find("#experiment-all-options", HTMLInputElement).checked;
+    const scope = getScope();
     const isZipSaved = find("#experiment-save-zip", HTMLInputElement).checked;
-    const options = getCombinations(getNetworkOption(getQueryInput()), isAllOptions);
-    const rankings = new Set(options.map((option) => option.ranking));
-    document.querySelector("#experiment-plan").textContent = isAllOptions
-        ? `${formatCount(options.length)}通り：配置方法5 × グラフの種類4 × 検索件数4 × 検索方法${rankings.size}（${[...rankings].map((key) => rankingLabelMap[key]).join("、")}） × ` +
+    const base = getNetworkOption(getQueryInput());
+    const all = getCombinations(base, "all");
+    const rankings = new Set(all.map((option) => option.ranking));
+    document.querySelector("#experiment-all-count").textContent = formatCount(all.length);
+    document.querySelector("#experiment-plan").textContent = {
+        paper: "配置方法4（SE、MDS、CE、KK） × グラフの種類3（MST、KNN、HML） × 検索件数4。検索方法はTF-IDFです。「詳しい設定」で選んでいる論文外の設定と、単語の重みは使いません。",
+        basic: "配置方法5 × グラフの種類4 × 検索件数4。論文外のKKCEとMKNNを含みます。ほかの設定は、「詳しい設定」で選んでいるものをすべてに使います。",
+        all: `配置方法5 × グラフの種類4 × 検索件数4 × 検索方法${rankings.size}（${[...rankings].map((key) => rankingLabelMap[key]).join("、")}） × ` +
             `「通常の類似度も使う」「縦横比を保つ」「図の形を安定させる」「配置後に重なりを除去」「色の偏りを減らす」のありとなし${2 ** extraKeys.length}。` +
             "数が多いため、通信ログには最後に表示した図だけを残します。"
-        : `${options.length}通り：配置方法5 × グラフの種類4 × 検索件数4。ほかの設定は、「詳しい設定」で選んでいるものをすべてに使います。`;
+    }[scope];
     document.querySelector("#run-all-combinations").textContent =
-        `入力中のクエリ文書で全設定の実験(${formatCount(options.length)}通り)を実行${isZipSaved ? "してZIP保存" : ""}`;
+        `入力中のクエリ文書で全設定の実験(${formatCount(getCombinations(base, scope).length)}通り)を実行${isZipSaved ? "してZIP保存" : ""}`;
 }
 
 export function setupExperiment()
 {
     document.querySelector("#run-all-combinations").addEventListener("click", runAllCombinationsExperiment);
-    document.querySelector("#experiment-all-options").addEventListener("change", updateExperimentForm);
+    document.querySelectorAll('input[name="experiment-scope"]').forEach((input) => input.addEventListener("change", updateExperimentForm));
     document.querySelector("#experiment-save-zip").addEventListener("change", updateExperimentForm);
     updateExperimentForm();
 }
 
 /* 始める前の確認の文章を作る関数 */
-function describePlan(base, total, isAllOptions, isZipSaved)
+function describePlan(base, total, scope, isZipSaved)
 {
     return [
         `これは実験用機能です。${formatCount(total)}通りの図を作るため、時間がかかります。途中で中止できます。`,
-        ...(isAllOptions && isZipSaved ? ["図と通信ログをすべてZIPに入れるため、保存しない場合より時間がかかり、ファイルは数GBになることがあります。"] : []),
-        ...(isAllOptions ? [] : [
+        ...(scope === "all" && isZipSaved ? ["図と通信ログをすべてZIPに入れるため、保存しない場合より時間がかかり、ファイルは数GBになることがあります。"] : []),
+        ...(scope !== "basic" ? [] : [
             ...(base.removeOverlaps ? ["「配置後に重なりを除去」が選ばれているため、すべての組み合わせで重なりを取り除きます。"] : []),
             ...(base.keepAspect ? ["「縦横比を保つ」が選ばれているため、すべての組み合わせで縦横比を保ちます。"] : []),
             ...(base.stableLayout ? ["「図の形を安定させる」が選ばれているため、すべての組み合わせで使います。"] : []),
@@ -232,13 +244,14 @@ async function runAllCombinationsExperiment()
         return;
     }
 
-    const isAllOptions = find("#experiment-all-options", HTMLInputElement).checked;
+    const scope = getScope();
+    const isAllOptions = scope === "all";
     const isZipSaved = find("#experiment-save-zip", HTMLInputElement).checked;
     const base = getNetworkOption(query);
-    const combinations = getCombinations(base, isAllOptions);
+    const combinations = getCombinations(base, scope);
     const total = combinations.length;
     const totalText = formatCount(total);
-    if (!window.confirm(describePlan(base, total, isAllOptions, isZipSaved))) return;
+    if (!window.confirm(describePlan(base, total, scope, isZipSaved))) return;
 
     const rootStamp = getNowTokyoFileStamp();
     /** @type {ExperimentResult[]} */

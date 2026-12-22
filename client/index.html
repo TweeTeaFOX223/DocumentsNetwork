@@ -185,11 +185,16 @@
                             <p class="experiment-feature-note">
                                 実験用機能です。入力中のクエリ文書で、設定のすべての組み合わせの図を作り、評価の値を比べます。終わると、この下に結果の散布図と表を表示します。
                             </p>
+                            <fieldset class="compare-source">
+                                <legend>試す設定</legend>
+                                <label class="option-item"><input type="radio" name="experiment-scope" value="paper">論文の方法だけ（48通り）</label>
+                                <label class="option-item"><input type="radio" name="experiment-scope" value="basic" checked>配置方法、グラフの種類、検索件数（80通り） <span class="option-badge is-extra">論文外を含む</span></label>
+                                <label class="option-item"><input type="radio" name="experiment-scope" value="all"><span>論文外の設定もすべて（<span id="experiment-all-count"></span>通り）</span> <span class="option-badge is-extra">論文外を含む</span></label>
+                                <p id="experiment-plan" class="experiment-feature-note"></p>
+                            </fieldset>
                             <div class="option-list">
                                 <label class="option-item"><input type="checkbox" id="experiment-save-zip" checked>図と通信ログをZIPで保存する</label>
-                                <label class="option-item"><input type="checkbox" id="experiment-all-options">論文外の設定もすべて試す <span class="option-badge is-extra">論文外</span></label>
                             </div>
-                            <p id="experiment-plan" class="experiment-feature-note"></p>
                             <button type="button" class="button is-primary experiment-run-button" id="run-all-combinations"></button>
                             <div id="experiment-results" class="experiment-results" hidden></div>
                         </div>
