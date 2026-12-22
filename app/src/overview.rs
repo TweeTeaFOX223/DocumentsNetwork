@@ -512,6 +512,74 @@ fn pivot_mds(pivots: &Pivots, n: usize) -> Vec<Point> {
     (0..n).map(|i| [x[i], y[i]]).collect()
 }
 
+/// 小さなグラフを配置する(「追加の検討」タブで使う)。`graph`は連結であること。
+///
+/// 全部の点をピボットにするため、PivotMDSは古典的MDSと同じになり、スパースストレス法は
+/// 全組のストレスを小さくする。座標は描画領域に合わせていない。
+pub fn draw(graph: &[Vec<usize>], kind: MapLayout) -> Vec<Point> {
+    let pivots = Pivots::new(graph, graph.len());
+    let initial = pivot_mds(&pivots, graph.len());
+    match kind {
+        MapLayout::PivotMds => initial,
+        MapLayout::SparseStress => sparse_stress(graph, &pivots, &initial),
+        MapLayout::TFdp => t_fdp_exact(graph, &initial),
+    }
+}
+
+/// 小さなグラフ用のt-FDP。反発力を近似せず、力の式、係数、移動の手順を作者の公開コードに合わせる。
+///
+/// 引力は α(b d + β d/(1+d²))、反発力は d/(1+d²)^γ で、全体を1/α倍して使う。bは線の両端の
+/// 次数で決まる重みで、相手の次数が大きいほど強く引かれる。乱数による揺らぎは加えない。
+///
+/// 地図で使う[`t_fdp`]は、近距離の引力の係数がαβではなくβになっており、論文より10倍強く引き合う。
+fn t_fdp_exact(graph: &[Vec<usize>], initial: &[Point]) -> Vec<Point> {
+    const ALPHA: f64 = 0.1;
+    const BETA: f64 = 8.0;
+    const ITERATIONS: usize = 300;
+    /// 1回ごとに引き継ぐ移動量の割合
+    const MOMENTUM: f64 = 0.6;
+    let n = graph.len();
+    let mut points = prepare(graph, initial);
+    let degree = graph.iter().map(Vec::len).sum::<usize>() as f64 / n as f64;
+    // 線の多いグラフでは、力の合計が大きくなるので移動量を小さくする
+    let shrink = if degree >= 50.0 { 0.01 } else if degree >= 15.0 { 0.1 } else { 1.0 };
+    // 力に掛ける倍率を、300回で最初の約50分の1まで小さくする
+    let decay = 1.0 - 0.02f64.powf(1.0 / ITERATIONS as f64);
+    let mut rate = shrink;
+    let mut moves = vec![[0.0; 2]; n];
+    for _ in 0..ITERATIONS {
+        let mut forces = vec![[0.0; 2]; n];
+        for i in 0..n {
+            // 引力は、前回の移動を続けたと仮定した位置で求める
+            for &j in &graph[i] {
+                let d = [0, 1].map(|h| points[j][h] + moves[j][h] - points[i][h] - moves[i][h]);
+                let bias = graph[j].len() as f64 / (graph[i].len() + graph[j].len()) as f64;
+                let pull = bias + BETA / (1.0 + d[0] * d[0] + d[1] * d[1]);
+                forces[i][0] += pull * d[0];
+                forces[i][1] += pull * d[1];
+            }
+            for j in 0..n {
+                let d = [0, 1].map(|h| points[i][h] - points[j][h]);
+                let push = (1.0 + d[0] * d[0] + d[1] * d[1]).powi(-2) / ALPHA;
+                forces[i][0] += push * d[0];
+                forces[i][1] += push * d[1];
+            }
+        }
+        for i in 0..n {
+            for h in 0..2 {
+                moves[i][h] += rate * forces[i][h];
+            }
+            let limit = 1.0 / moves[i][0].hypot(moves[i][1]).max(1.0);
+            for h in 0..2 {
+                points[i][h] += limit * moves[i][h];
+                moves[i][h] *= MOMENTUM;
+            }
+        }
+        rate += (0.01 * shrink - rate) * decay;
+    }
+    points
+}
+
 /// 線の長さの平均が1になるように拡大・縮小し、ごく小さなずれを加える。
 ///
 /// PivotMDSでは、つながり方が同じ文書(同じ文書だけにつながる文書など)が同じ座標になる。
@@ -649,7 +717,8 @@ fn shuffle<T>(items: &mut [T], rng: &mut Rng) {
 /// t-FDP(Zhong, Xue, Zhang, Zhang, Ren, Chen, Deussen 2024)。
 ///
 /// 線で結ばれた組には引力 α d + β d/(1+d²) を、すべての組には反発力 d/(1+d²)^γ を働かせる。
-/// 係数は論文の推奨値(α=0.1, β=8, γ=2)。反発力は、論文でも比較されている
+/// 係数はα=0.1, β=8, γ=2。論文の式は α(d + β d/(1+d²)) なので、近距離の引力は論文の10倍になっている
+/// (論文に合わせた計算は[`t_fdp_exact`])。反発力は、論文でも比較されている
 /// Barnes-Hut法で近似する。移動量の上限を少しずつ小さくして収束させる。
 fn t_fdp(graph: &[Vec<usize>], initial: &[Point]) -> Vec<Point> {
     const ALPHA: f64 = 0.1;

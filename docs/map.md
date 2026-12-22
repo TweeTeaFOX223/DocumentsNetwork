@@ -26,6 +26,8 @@
 | スパースストレス法 | グラフ上の距離を保つストレス法を、線で結ばれた組と基準の文書（ピボット200件）との組に絞って計算します。確率的勾配降下法で50回反復します | Ortmann ほか, "Sparse Stress Minimization for Large Graphs", 2016／Zheng ほか, "Graph Drawing by Stochastic Gradient Descent", IEEE TVCG, 2019 |
 | PivotMDS | ピボット200件との距離だけを使う多次元尺度構成法。最も速く、ほかの2つの初期配置にも使います | Brandes, Pich, "Eigensolver Methods for Progressive Multidimensional Scaling of Large Data", 2007 |
 
+地図のt-FDPは、近い文書を引き寄せる力の係数が、論文の式（αβ=0.8）の10倍（β=8）になっています。下の実測値も、この係数での結果です。「[追加の検討タブ](usage.md#追加の検討タブ)」のt-FDPは、論文の式と作者の公開コードに合わせています。
+
 ## 話題の自動分け
 地図の線のつながりを使って、文書を話題に分け、話題の名前を地図に重ねます。
 

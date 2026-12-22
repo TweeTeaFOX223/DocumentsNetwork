@@ -114,6 +114,23 @@ export interface ConcentrationResponse {
     words: Contribution[];
 }
 
+/** /api/study(GET)の、同梱のグラフの説明 */
+export interface StudySample {
+    name: string;
+    title: string;
+    nodes: number;
+    edges: number;
+    published: { method: string; neighborhood: number; stress: number; intruders: number; crossings: number; overlapPairs: number; hiddenShare: number; cv: number }[];
+}
+
+/** /api/study(POST)の応答 */
+export interface StudyReply {
+    nodes: { id: number; label: string; cx: number; cy: number; r: number }[];
+    edges: { x1: number; y1: number; x2: number; y2: number; sourceId: number; targetId: number }[];
+    dropped: number;
+    seconds: number;
+}
+
 export interface LogRecord {
     timestamp: string;
     request: GraphRequest;

@@ -323,6 +323,23 @@ function getKeywordColors(nodes)
 function createSmallGraph(cell, colors)
 {
     const { nodes, edges } = cell.response;
+    return createGraphFigure(`${visualLabelMap[cell.visual]}　cv ${cell.cv.toFixed(2)}　on ${cell.overlapPairs}`, nodes, edges, (node) => ({
+        color: colors.get(node.keyword) || otherCategoryColor,
+        title: `${node.fileName}（${node.keyword}）`,
+        isQuery: node.rank === 0
+    }));
+}
+
+/**
+ * 見出しを付けた小さな図を作る関数。describeは、丸の色と、カーソルを当てたときに表示する名前を返す
+ * @template {{ id: number | string, cx: number, cy: number, r: number }} T
+ * @param {string} caption
+ * @param {T[]} nodes
+ * @param {{ x1: number, y1: number, x2: number, y2: number }[]} edges
+ * @param {(node: T) => { color: string, title: string, isQuery?: boolean }} describe
+ */
+export function createGraphFigure(caption, nodes, edges, describe)
+{
     const create = (name, attributes) => {
         const element = document.createElementNS("http://www.w3.org/2000/svg", name);
         Object.entries(attributes).forEach(([key, value]) => element.setAttribute(key, String(value)));
@@ -333,15 +350,15 @@ function createSmallGraph(cell, colors)
     const top = Math.min(...nodes.map((node) => node.cy - node.r)) - pad;
     const right = Math.max(...nodes.map((node) => node.cx + node.r)) + pad;
     const bottom = Math.max(...nodes.map((node) => node.cy + node.r)) + pad;
-    const caption = `${visualLabelMap[cell.visual]}　cv ${cell.cv.toFixed(2)}　on ${cell.overlapPairs}`;
     const svg = create("svg", { viewBox: `${left} ${top} ${right - left} ${bottom - top}`, role: "img", "aria-label": caption });
     svg.append(...edges.map(({ x1, y1, x2, y2 }) => create("line", { x1, y1, x2, y2 })));
     // クエリ文書は、ほかの文書に隠れないように最後に描く
     [...nodes].reverse().forEach((node) => {
-        const circle = create("circle", { cx: node.cx, cy: node.cy, r: node.r, fill: colors.get(node.keyword) || otherCategoryColor });
-        circle.classList.toggle("is-query", node.rank === 0);
+        const { color, title: name, isQuery = false } = describe(node);
+        const circle = create("circle", { cx: node.cx, cy: node.cy, r: node.r, fill: color, "data-id": node.id });
+        circle.classList.toggle("is-query", isQuery);
         const title = create("title", {});
-        title.textContent = `${node.fileName}（${node.keyword}）`;
+        title.textContent = name;
         circle.append(title);
         svg.append(circle);
     });

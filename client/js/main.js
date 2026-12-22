@@ -12,6 +12,7 @@ import { setupLogPanel } from "./log.js";
 import { closeStackPopover } from "./overlay.js";
 import { setupQueryForm } from "./query.js";
 import { store } from "./store.js";
+import { setupStudy } from "./study.js";
 import { generateColorControl } from "./toolbar.js";
 
 setupQueryForm();
@@ -24,6 +25,7 @@ setupGraphSplitters();
 setupGuides();
 setupComparison();
 setupExperiment();
+setupStudy();
 renderDatasetInfo();
 setupLogPanel();
 fitGraphHeight();

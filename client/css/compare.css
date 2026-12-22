@@ -142,8 +142,59 @@
     text-align: left;
     text-overflow: ellipsis;
 }
+.compare-table td.is-best {
+    font-weight: 700;
+}
 .compare-table thead th {
     background: var(--surface-sub);
+}
+/* 追加の検討 */
+.study-fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    margin-bottom: 10px;
+    font-size: 14px;
+}
+.study-fields select {
+    width: auto;
+    max-width: 100%;
+}
+#study-seed {
+    width: 120px;
+    min-height: 30px;
+    padding: 3px 6px;
+    border: 1px solid var(--border-input);
+    border-radius: 6px;
+}
+#study-own {
+    display: grid;
+    gap: 4px;
+    max-width: 62em;
+    margin-bottom: 10px;
+    font-size: 14px;
+}
+#study-own[hidden] {
+    display: none;
+}
+#study-edges {
+    padding: 8px;
+    border: 1px solid var(--border-input);
+    border-radius: 6px;
+    font: inherit;
+    resize: vertical;
+}
+#study-methods {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 16px;
+}
+.study-graphs.has-focus circle:not(.is-focus, .is-near) {
+    fill-opacity: 0.2;
+}
+.study-graphs circle.is-focus {
+    fill: var(--danger);
 }
 .quality-legend .is-line {
     width: 18px;

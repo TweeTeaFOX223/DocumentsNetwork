@@ -20,8 +20,10 @@
 | `app/src/layout.rs`    | 可視化手法（`SE` / `MDS` / `CE` / `KK`、論文外の `KKCE`）、論文外の重なりの除去、縦横比の保持、図の形の安定化、類似度に応じた線の長さ |
 | `app/src/overview.rs`  | コーパス全体の地図（おまけ）。グラフの作成、配置、評価                 |
 | `app/src/topics.rs`    | 地図の話題の自動分けと名前付け                                         |
+| `app/src/study.rs`     | 「追加の検討」タブ。文書以外のグラフの読み込みと配置                   |
+| `app/data/graphs.txt`  | 「追加の検討」タブで使う公開グラフと、作者が公開している配置の採点。出典とライセンスは `app/licenses/tsNET-graphs.txt` |
 | `client/index.html`、`client/map.html` | 検索結果の画面と、コーパス全体の地図の画面             |
-| `client/js`            | 画面のJavaScript（ESモジュール）。`main.js` が検索結果の画面、`map.js` が地図の入口。複数のモジュールで使う状態は `store.js` にまとめる。「手法の比較」タブは `compare.js` にある |
+| `client/js`            | 画面のJavaScript（ESモジュール）。`main.js` が検索結果の画面、`map.js` が地図の入口。複数のモジュールで使う状態は `store.js` にまとめる。「手法の比較」タブは `compare.js`、「追加の検討」タブは `study.js` にある |
 | `client/css`           | 画面のCSS。色は `base.css` の変数で指定する                            |
 | `client/vendor`        | 画面で使うライブラリ（Mermaid）とフォント（Lato）。Mermaidは、使うときに読み込む |
 | `client/tests`         | 画面の操作テスト（Playwright）と、評価の計算のテスト                   |
@@ -185,6 +187,22 @@ curl -X POST "http://localhost:3000/api/graph" \
 | `words` | array | 類似貢献度の平均が大きい単語（最大10語）。`word` は単語、`share` は平均の割合（0〜1） |
 
 入力に問題がある場合の応答は、グラフ生成APIと同じです。
+
+## 文書以外のグラフの配置API
+「追加の検討」タブで使います。`GET /api/study` は、同梱のグラフの一覧を返します。
+
+- URL: `http://localhost:3000/api/study`
+- Method: `POST`
+- Content-Type: `application/json`
+
+| リクエスト | 型 | 必須 | 説明 |
+| ---------- | -- | ---- | ---- |
+| `layout` | string | 必須 | `KK`、`KKCE`、`CE`、`MDS`、`SE`、`SGD`（ストレス最小化法）、`TFDP`、`PMDS` |
+| `sample` | string | 任意 | 同梱のグラフの名前。省略すると `edges` を使う |
+| `edges` | string | 任意 | 線の一覧。1行に1本で、2つの点の名前をカンマ、タブ、空白のいずれかで区切る |
+| `seed` | number | 任意 | 乱数の種（最初は1）。`SGD`、`TFDP`、`PMDS` では使わない |
+
+応答の `nodes` と `edges` は、点と線の座標です。`dropped` は除いた点の数、`seconds` は計算時間です。
 
 ## 入力サイズの制限
 サーバーが受け付けるリクエストは8MBまでです。画面では、送信前に次の上限を確認しています。

@@ -12,6 +12,7 @@ pub mod samples;
 pub mod search;
 pub mod semantic;
 pub mod server;
+pub mod study;
 pub mod tokenizer;
 pub mod topics;
 pub mod validation;

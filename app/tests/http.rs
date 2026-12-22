@@ -60,6 +60,25 @@ fn assert_problem(reply: &Reply, status: u16, code: &str) {
 }
 
 #[tokio::test]
+async fn 文書以外のグラフを配置できる() {
+    let list = get("/api/study").await;
+    assert_eq!(list.status, 200);
+    let lesmis = list.body.as_array().unwrap().iter().find(|sample| sample["name"] == "lesmis").unwrap();
+    assert_eq!((&lesmis["nodes"], &lesmis["edges"]), (&json!(77), &json!(254)));
+
+    let reply = post("/api/study", json!({ "sample": "lesmis", "layout": "KKCE", "seed": 1 })).await;
+    assert_eq!(reply.status, 200);
+    assert_eq!(reply.body["nodes"].as_array().unwrap().len(), 77);
+    assert_eq!(reply.body["edges"].as_array().unwrap().len(), 254);
+
+    let reply = post("/api/study", json!({ "edges": "a b\nb c\nx y", "layout": "TFDP" })).await;
+    assert_eq!((reply.status.as_u16(), &reply.body["dropped"]), (200, &json!(2)));
+    let reply = post("/api/study", json!({ "edges": "a b", "layout": "KK" })).await;
+    assert_eq!(reply.status, 400);
+    assert!(reply.body["error"].as_str().unwrap().contains("3個以上"));
+}
+
+#[tokio::test]
 async fn 稼働確認ができる() {
     let reply = get("/api/v1/health").await;
     assert_eq!(reply.status, 200);

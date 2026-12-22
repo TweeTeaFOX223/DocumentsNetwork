@@ -24,6 +24,7 @@ use crate::overview::{self, Labels, MapLayout};
 use crate::samples::Samples;
 use crate::search::{cosine, Hit, Options, Ranking, SearchResult, Vector};
 use crate::semantic::{Embedding, Semantic};
+use crate::study;
 use crate::tokenizer::Tokenizer;
 use crate::validation::thousands;
 
@@ -275,6 +276,7 @@ pub fn router(app: Arc<App>, access: Access) -> Router {
         .route("/api/samples", get(samples_api))
         .route("/api/map", get(map_api))
         .route("/api/map/documents/{id}", get(map_document))
+        .route("/api/study", get(study_samples).post(study_draw))
         .nest("/api/v1", api::router(access.origins))
         .fallback(asset)
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
@@ -347,6 +349,16 @@ async fn concentration_api(
     Json(request): Json<ConcentrationRequest>,
 ) -> Response {
     run(move || app.concentration(request)).await
+}
+
+/// 「追加の検討」タブに同梱しているグラフの一覧。
+async fn study_samples() -> Response {
+    Json(study::samples()).into_response()
+}
+
+/// 文書以外のグラフを、指定した方法で配置する(「追加の検討」タブで使う)。
+async fn study_draw(Json(request): Json<study::Request>) -> Response {
+    run(move || study::draw(&request).map_err(BadRequest)).await
 }
 
 #[derive(Deserialize)]

@@ -68,7 +68,7 @@ impl Fit {
         if keep_aspect { Self::KeepAspect } else { Self::Stretch }
     }
 
-    fn apply(self, points: Vec<Point>) -> Vec<Point> {
+    pub(crate) fn apply(self, points: Vec<Point>) -> Vec<Point> {
         match self {
             Self::Stretch => stretch(points),
             Self::KeepAspect => scale_evenly(points, 180),
