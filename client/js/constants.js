@@ -5,7 +5,8 @@ export const visualLabelMap = {
     SE: "スペクトラル法(SE)",
     MDS: "多次元尺度法(MDS)",
     CE: "クロスエントロピー法(CE)",
-    KK: "ばねモデル法(KK)"
+    KK: "ばねモデル法(KK)",
+    KKCE: "ばねモデル＋CE混合(KKCE)"
 };
 export const graphLabelMap = {
     MST: "最小全域法(MST)",

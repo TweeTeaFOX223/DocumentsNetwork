@@ -16,6 +16,7 @@ export function getNetworkOption(query)
         graph  : find('input[name="graph"]:checked', HTMLInputElement).value,
         search : find('input[name="num-k"]:checked', HTMLInputElement).value,
         removeOverlaps: find("#remove-overlaps", HTMLInputElement).checked,
+        keepAspect: find("#keep-aspect", HTMLInputElement).checked,
         ranking: find("#ranking", HTMLSelectElement).value,
         weights: Object.fromEntries(store.wordWeights),
         // 検索対象の文書をクエリ文書にしたときは、その文書自身を結果から除く
@@ -45,6 +46,7 @@ export function saveConditionsToUrl(query, option, isRestoring)
 {
     const params = new URLSearchParams({ visual: option.visual, graph: option.graph, num: option.search });
     if (option.removeOverlaps) params.set("overlap", "remove");
+    if (option.keepAspect) params.set("aspect", "keep");
     if (option.ranking !== "TFIDF") params.set("ranking", option.ranking);
     Object.entries(option.weights).forEach(([word, weight]) => {
         params.append(weight === 0 ? "exclude" : "boost", word);
@@ -83,6 +85,7 @@ export async function restoreConditionsFromUrl()
     });
     if (params.has("visual")) {
         find("#remove-overlaps", HTMLInputElement).checked = params.get("overlap") === "remove";
+        find("#keep-aspect", HTMLInputElement).checked = params.get("aspect") === "keep";
         const ranking = params.get("ranking");
         find("#ranking", HTMLSelectElement).value = Object.hasOwn(rankingLabelMap, ranking) ? ranking : "TFIDF";
     }

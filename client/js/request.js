@@ -68,6 +68,7 @@ export function createRequestPayload(uploadDocument, option)
     };
     // 起動時に読み込んだデータ(default)以外を検索するときだけ送る
     if (currentCollection) payload.collection = currentCollection;
+    if (option.keepAspect) payload.keepAspect = true;
     if (option.ranking !== "TFIDF") payload.ranking = option.ranking;
     if (Object.keys(option.weights).length > 0) payload.weights = option.weights;
     if (option.excludeDocument) payload.excludeDocument = option.excludeDocument;

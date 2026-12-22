@@ -121,6 +121,7 @@ export function getOptionSuffix(option)
 {
     return [
         option.removeOverlaps ? "_重なり除去" : "",
+        option.keepAspect ? "_縦横比維持" : "",
         option.ranking === "TFIDF" ? "" : `_${rankingLabelMap[option.ranking]}`,
         Object.keys(option.weights).length > 0 ? "_重み変更" : ""
     ].join("");

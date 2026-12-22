@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use documents_network::graph::{self, Graph, GraphType};
-use documents_network::layout::{self, LayoutType};
+use documents_network::layout::{self, Fit, LayoutType};
 use documents_network::search::{Index, SearchResult};
 
 const GRAPHS: [(&str, &str, GraphType); 3] = [
@@ -105,7 +105,7 @@ fn 座標が一致する() {
                 let expected = read(&directory, &format!("{layout_name}_{graph_name}.txt"));
                 let expected: Vec<f64> =
                     expected.split_whitespace().map(|v| v.parse().unwrap()).collect();
-                let actual = layout::place(kind, &graph, 1);
+                let actual = layout::place(kind, &graph, Fit::Stretch, 1);
                 assert_eq!(actual.len() * 2, expected.len());
                 let difference = actual
                     .iter()

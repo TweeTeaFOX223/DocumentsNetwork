@@ -72,6 +72,7 @@ export interface NetworkOption {
     graph: string;
     search: string;
     removeOverlaps: boolean;
+    keepAspect: boolean;
     ranking: string;
     weights: Record<string, number>;
     excludeDocument: number | null;
@@ -86,6 +87,7 @@ export interface GraphRequest {
     graphType: string;
     searchNum: string;
     removeOverlaps: boolean;
+    keepAspect?: boolean;
     collection?: string;
     ranking?: string;
     weights?: Record<string, number>;

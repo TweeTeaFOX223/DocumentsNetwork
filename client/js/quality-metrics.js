@@ -2,12 +2,15 @@ const qualityVisualColorMap = {
     SE: "#d45555",
     MDS: "#2b7a78",
     CE: "#3b82a6",
-    KK: "#8b5fbf"
+    KK: "#8b5fbf",
+    KKCE: "#d98a1f"
 };
 
 function normalizeQualityVisualKey(visual)
 {
     const text = String(visual || "").toUpperCase();
+    // ほかの名前を含むため、先に調べる
+    if (text.includes("KKCE")) return "KKCE";
     if (text.includes("(SE)") || text.includes("SE")) return "SE";
     if (text.includes("(MDS)") || text.includes("MDS")) return "MDS";
     if (text.includes("(CE)") || text.includes("CE")) return "CE";
@@ -171,6 +174,7 @@ export function getQualitySeriesFromLogs(requestLogs)
                 generation.graph || log.request?.graphType || "?",
                 generation.search || (log.request?.searchNum ? `${log.request.searchNum}件` : "?"),
                 ...(log.request?.removeOverlaps ? ["重なり除去"] : []),
+                ...(log.request?.keepAspect ? ["縦横比維持"] : []),
                 ...(log.request?.ranking ? [log.request.ranking] : []),
                 ...(log.request?.weights ? ["重み変更"] : [])
             ].join(" / ");

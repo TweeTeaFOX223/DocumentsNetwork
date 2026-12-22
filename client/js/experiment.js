@@ -74,15 +74,16 @@ export async function runAllCombinationsExperiment()
         return;
     }
 
-    const { removeOverlaps, ranking, weights, excludeDocument } = getNetworkOption(query);
+    const { removeOverlaps, keepAspect, ranking, weights, excludeDocument } = getNetworkOption(query);
     const shouldStart = window.confirm(
         "これは実験用機能です。この作業には時間がかかります。" +
         (removeOverlaps ? "\n「配置後にノードの重なりを取り除く」が選ばれているため、すべての組み合わせで重なりを取り除きます。" : "") +
+        (keepAspect ? "\n「縦横比を保つ」が選ばれているため、すべての組み合わせで縦横比を保ちます。" : "") +
         (ranking === "TFIDF" ? "" : `\n検索方法は、すべて「${rankingLabelMap[ranking]}」（論文外）を使います。`)
     );
     if (!shouldStart) return;
 
-    const visuals = ["SE", "MDS", "CE", "KK"];
+    const visuals = ["SE", "MDS", "CE", "KK", "KKCE"];
     const graphs = ["MST", "KNN", "HML", "MKNN"];
     const searches = ["50", "100", "150", "200"];
     const total = visuals.length * graphs.length * searches.length;
@@ -111,7 +112,7 @@ export async function runAllCombinationsExperiment()
                     if (experimentCancelRequested) {
                         throw new Error("EXPERIMENT_CANCELLED");
                     }
-                    const option = { visual, graph, search, removeOverlaps, ranking, weights, excludeDocument };
+                    const option = { visual, graph, search, removeOverlaps, keepAspect, ranking, weights, excludeDocument };
                     store.networkOption = option;
                     const comboStart = performance.now();
                     const result = await generateNetWork(uploadDocument, option);
@@ -131,6 +132,7 @@ export async function runAllCombinationsExperiment()
                         graph: graphLabel,
                         search: `${option.search}件`,
                         removeOverlaps,
+                        keepAspect,
                         ranking,
                         elapsedMs: Math.round(comboMs),
                         elapsedSeconds: comboSec,

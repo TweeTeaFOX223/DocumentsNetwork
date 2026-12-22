@@ -1,0 +1,166 @@
+# 開発者向け情報
+
+[READMEに戻る](../README.md)
+
+## 構成
+
+| 場所                   | 内容                                                                   |
+| ---------------------- | ---------------------------------------------------------------------- |
+| `app/src/server.rs`    | 画面の配信と、画面用のAPI                                              |
+| `app/src/api.rs`       | 外部アプリ向けのAPI                                                    |
+| `app/src/tokenizer.rs` | 前処理と分かち書き                                                     |
+| `app/src/dataset.rs`   | データの読み込み（フォルダ形式、CSV形式、3ファイル形式と文字コードの判定） |
+| `app/src/validation.rs` | データの検証（警告）と、その表示                                     |
+| `app/src/collection.rs` | APIで登録したデータ（コレクション）の管理と保存                      |
+| `app/src/search.rs`    | TF-IDFによる検索、類似貢献度ベクトルの計算、論文外の検索方法と単語の重み |
+| `app/src/semantic.rs`  | 論文外の「BM25＋意味」で使う、単語の意味のベクトル                     |
+| `app/src/graph.rs`     | グラフ構成法（`KNN` / `MST` / `HML`、論文外の `MKNN`）                 |
+| `app/src/layout.rs`    | 可視化手法（`SE` / `MDS` / `CE` / `KK`、論文外の `KKCE`）、論文外の重なりの除去と縦横比の保持 |
+| `app/src/overview.rs`  | コーパス全体の地図（おまけ）。グラフの作成、配置、評価                 |
+| `app/src/topics.rs`    | 地図の話題の自動分けと名前付け                                         |
+| `client/index.html`、`client/map.html` | 検索結果の画面と、コーパス全体の地図の画面             |
+| `client/js`            | 画面のJavaScript（ESモジュール）。`main.js` が検索結果の画面、`map.js` が地図の入口。複数のモジュールで使う状態は `store.js` にまとめる |
+| `client/css`           | 画面のCSS。色は `base.css` の変数で指定する                            |
+| `client/vendor`        | 画面で使うライブラリ（Mermaid、JSZip）とフォント（Lato）。MermaidとJSZipは、使うときに読み込む |
+| `client/tests`         | 画面の操作テスト（Playwright）と、評価の計算のテスト                   |
+| `package.ps1`          | 配布用zipの作成                                                        |
+| `app/tests/golden`     | 元のC言語版から作成した正解データ。`cargo test --release` で比較する（`SE` を除く） |
+| `docs`                 | 詳しい説明。READMEから参照する                                         |
+
+<p align="center">
+  <img alt="アプリのシーケンス図" src="../0_thesis/app_screen_sequence.png">
+</p>
+
+## テスト
+サーバーと計算のテストは、`app` フォルダで実行します。
+```
+cargo test --release
+```
+
+画面のテストには、Node.jsが必要です。`client` フォルダで実行します。画面にビルドの工程はなく、Node.jsは型検査、テスト、ライブラリの更新だけに使います。
+```
+npm ci
+npx playwright install --only-shell chromium
+npm run check
+npm test
+```
+- `npm run check`：TypeScriptで、JavaScriptの型を検査します。APIの応答などの型は `client/js/types.d.ts` にあります。
+- `npm test`：アプリをポート3970で起動し、ブラウザで画面を操作して確かめます。登録したデータは `client/test-results` に保存するため、`0_collections` には影響しません。
+
+GitHub Actionsでも、これらのテストを実行します。
+
+## 画面用のグラフ生成API仕様
+client からサーバーへ送るリクエストと、返却されるレスポンスの仕様です。分かち書きだけを行うAPI（`POST /api/wakachi`、`{"text": "文章"}` を送ると `{"wakachiSentence": "単語 単語"}` を返す）もあります。
+
+### エンドポイント
+- URL: `http://localhost:3000/api/graph`
+- Method: `POST`
+- Content-Type: `application/json`
+
+### リクエストボディ（JSON）
+| フィールド名  | 型     | 必須 | 説明                                             |
+| ------------- | ------ | ---- | ------------------------------------------------ |
+| `name`        | string | 必須 | クエリ文書名（例: `1 sample.txt`）。先頭の整数と空白は取り除かれる |
+| `normalText`  | string | 必須 | クエリ文書の原文                                 |
+| `wakachiText` | string | 任意 | 分かち書き済みテキスト。省略時は `normalText` から生成 |
+| `networkType` | string | 必須 | 可視化アルゴリズム（`SE` / `MDS` / `CE` / `KK` / `KKCE`）。`KKCE` は論文外 |
+| `graphType`   | string | 必須 | グラフ構築アルゴリズム（`MST` / `KNN` / `HML` / `MKNN`）。`MKNN` は論文外 |
+| `searchNum`   | string | 必須 | 検索文書数（`2`〜`1000`。画面では `50` / `100` / `150` / `200`） |
+| `seed`        | number | 任意 | 初期配置の乱数の種                               |
+| `removeOverlaps` | boolean | 任意 | 配置後にノードの重なりを取り除く（論文外）。省略時は `false` |
+| `keepAspect` | boolean | 任意 | 配置の縦横比を保って描画領域に収める（論文外）。省略時は `false` |
+| `ranking`     | string | 任意 | 検索方法（`TFIDF` / `BM25` / `HYBRID`）。省略時は `TFIDF` |
+| `weights`     | object | 任意 | 単語の重みの倍率（0〜10、100語まで）。省略時はすべて1 |
+| `excludeDocument` | number | 任意 | 検索結果から除く文書の、データ内の順番（1から始まる。ノードの `id` − 1） |
+| `collection`  | string | 任意 | 検索対象の[コレクション](api.md#データの登録コレクション)。省略時は `default` |
+
+### レスポンスボディ（JSON）
+| フィールド名 | 型    | 説明       |
+| ------------ | ----- | ---------- |
+| `edges`      | array | エッジ配列 |
+| `nodes`      | array | ノード配列 |
+| `seed`       | number | 使用した乱数の種。リクエストに指定すると同じ配置を再現できる |
+| `queryWords` | array | クエリ文書の単語（重みの大きい順に最大20語）。`word` は単語、`share` は重みを変える前の割合（0〜1） |
+
+入力に問題がある場合は、ステータスコード400と `{"error": "理由"}` を返します。
+
+`edges` 要素:
+- `x1`, `y1`（number）： エッジの始点ノードの2D座標（ピクセル値）
+- `x2`, `y2`（number）：エッジの終点ノードの2D座標（ピクセル値）
+- `similarity`（number）：そのエッジで結ばれている2文書間のコサイン類似度。ノートブック等でエッジ長との相関確認や定量評価に利用可能
+- `sourceId`（number）：始点ノードに対応する文書ID
+- `sourceFileName`（string）：始点ノードに対応する文書ファイル名
+- `targetId`（number）：終点ノードに対応する文書ID
+- `targetFileName`（string）：終点ノードに対応する文書ファイル名
+
+補足:
+- `similarity` は「各ノード単体のスコア」ではなく、「そのエッジで結ばれている2文書の組」に対する値です。
+- 例えば `edges[0]` がノードAとノードBを結ぶ線なら、`edges[0].similarity` は「文書Aと文書Bの類似度」です。
+- 類似度は、各文書の類似貢献度ベクトルを正規化したうえで、その内積（コサイン類似度）として算出しています。
+- そのため、値は「そのエッジがどれだけ内容的に近い文書同士を結んでいるか」を表します。
+- 以前のC言語版は、この値を本来より小さく出力していました。C言語版で保存したログの `similarity` とは比較できません。座標やエッジのつながりには影響しません。
+- `nodes` 配列の `title` は文書本文、`edges` は接続関係とその接続に対応する文書間類似度、という関係です。
+
+`nodes` 要素:
+- `category`（number）：説明語のカテゴリー番号（1以上）。同じ番号のノードは同じ説明語グループに属し、同色で描画される
+- `keyword`（string）：そのノードの説明語（例：旅行、CM）。ノードがどのトピックで類似しているかを示す
+- `rank`（number）：クエリ文書との類似度の順位。クエリ文書は0
+- `querySimilarity`（number）：クエリ文書とのコサイン類似度
+- `contributions`（array）：類似度への貢献が大きい単語（最大5語、大きい順）。`word` は単語、`share` は `querySimilarity` に占める割合（0〜1）
+- `id`（number）：文書ID。クエリ文書は1、それ以外はデータ内の順番 + 1（3ファイル形式では uid.txt の行番号 + 1）
+- `fileName`（string）：文書の名前（3ファイル形式では uid.txt に記載されたもの）
+- `title`（string）：文書の本文テキスト。ホバー時の概要表示やクリック時の詳細表示に使用される
+- `cx`, `cy`（number）：ノードの中心座標（ピクセル値）。描画領域（横1600px・縦700px）内に正規化済み
+- `r`（number）：ノードの半径。クエリ文書（先頭ノード）は 12、それ以外は 6
+- `color`（string, 例: `#E60012`）：ノードの塗り色（HEXカラーコード）。category の値に応じて動的に生成される
+
+### 軽いリクエストサンプル
+```bash
+curl -X POST "http://localhost:3000/api/graph" \
+  -H "Content-Type: application/json" \
+  --data-raw '{"name":"1 sample.txt","normalText":"検索したい文章です。","wakachiText":"検索 したい 文章 です 。","networkType":"KK","graphType":"KNN","searchNum":"50"}'
+```
+
+### 軽いレスポンスサンプル
+```json
+{
+  "edges": [
+    {
+      "x1": 231.51,
+      "y1": 114.61,
+      "x2": 390.91,
+      "y2": 514.59,
+      "similarity": 0.842531,
+      "sourceId": 1,
+      "sourceFileName": "sample.txt",
+      "targetId": 12,
+      "targetFileName": "sample-2.txt"
+    }
+  ],
+  "nodes": [
+    {
+      "category": 1,
+      "keyword": "サンプル",
+      "rank": 0,
+      "querySimilarity": 1.0,
+      "contributions": [{ "word": "サンプル", "share": 0.75 }, { "word": "文章", "share": 0.25 }],
+      "id": 1,
+      "fileName": "sample.txt",
+      "title": "本文の要約テキスト",
+      "cx": 231.51,
+      "cy": 114.61,
+      "r": 12,
+      "color": "#E60012"
+    }
+  ]
+}
+```
+
+## 入力サイズの制限
+サーバーが受け付けるリクエストは8MBまでです。画面では、送信前に次の上限を確認しています。
+
+| 対象                       | 上限         |
+| -------------------------- | ------------ |
+| `name`                     | 4095 bytes   |
+| `normalText`               | 262143 bytes |
+| `wakachiText` の各トークン | 511 bytes    |

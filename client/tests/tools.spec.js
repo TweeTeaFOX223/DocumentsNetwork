@@ -15,7 +15,7 @@ test("評価を表示し、通信ログを保存できる", async ({ page }) => 
     const log = JSON.parse(data.toString());
     expect(log.request.normalText).toBe(sampleText);
     expect(log.response.body.nodes).toHaveLength(100);
-    expect(log.generation).toMatchObject({ search: "100件", ranking: "TFIDF", removeOverlaps: false });
+    expect(log.generation).toMatchObject({ search: "100件", ranking: "TFIDF", removeOverlaps: false, keepAspect: false });
 });
 
 test("シーケンス図を開いて閉じられる", async ({ page }) => {
@@ -27,7 +27,7 @@ test("シーケンス図を開いて閉じられる", async ({ page }) => {
     await expect(page.locator("#open-architecture-guide")).toBeFocused();
 });
 
-test("全設定の実験を最後まで実行し、64通りの結果を保存する", async ({ page }) => {
+test("全設定の実験を最後まで実行し、80通りの結果を保存する", async ({ page }) => {
     test.setTimeout(180_000);
     page.on("dialog", (dialog) => dialog.accept());
     await page.goto("/");
@@ -43,13 +43,13 @@ test("全設定の実験を最後まで実行し、64通りの結果を保存す
     const zip = await JSZip.loadAsync(data);
     const files = Object.values(zip.files).filter((file) => !file.dir);
     const svg = files.filter((file) => file.name.endsWith("/graph.svg"));
-    expect(svg).toHaveLength(64);
-    expect(files.filter((file) => file.name.endsWith("/request-response-log.json"))).toHaveLength(64);
-    expect(svg.every((file) => /^(SE|MDS|CE|KK)_(MST|KNN|HML|MKNN)_\d+件_BM25_/.test(file.name))).toBe(true);
+    expect(svg).toHaveLength(80);
+    expect(files.filter((file) => file.name.endsWith("/request-response-log.json"))).toHaveLength(80);
+    expect(svg.every((file) => /^(SE|MDS|CE|KK|KKCE)_(MST|KNN|HML|MKNN)_\d+件_BM25_/.test(file.name))).toBe(true);
     const sample = svg.find((file) => file.name.startsWith("KK_KNN_50件"));
     expect((await sample.async("string")).match(/<circle /g)).toHaveLength(50);
     // 実験の後で保存するSVGには、最後に表示したグラフの条件が付く
-    expect((await readDownload(page, () => page.click("#save-svg-view"))).name).toMatch(/^入力した文章_KK_MKNN_200件_BM25_/);
+    expect((await readDownload(page, () => page.click("#save-svg-view"))).name).toMatch(/^入力した文章_KKCE_MKNN_200件_BM25_/);
 });
 
 test("全設定の実験を途中で中止できる", async ({ page }) => {

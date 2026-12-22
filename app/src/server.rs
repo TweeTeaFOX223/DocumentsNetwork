@@ -19,7 +19,7 @@ use crate::api::{self, Problem, ProblemCode};
 use crate::collection::{Collection, Collections};
 use crate::dataset::{parse_name, Dataset};
 use crate::graph::{self, Graph, GraphType};
-use crate::layout::{self, LayoutType, Point};
+use crate::layout::{self, Fit, LayoutType, Point};
 use crate::overview::{self, Labels, MapLayout};
 use crate::search::{cosine, Hit, Options, Ranking, SearchResult};
 use crate::semantic::{Embedding, Semantic};
@@ -48,7 +48,7 @@ pub struct App {
     /// 検索対象のデータ。`--data`から読み込んだ`default`と、APIで登録したもの
     pub collections: Collections,
     pub tokenizer: Tokenizer,
-    /// 初期配置に使う乱数の種。`None`なら、CEとKKはリクエストのたびに変える
+    /// 初期配置に使う乱数の種。`None`なら、CE・KK・KKCEはリクエストのたびに変える
     pub seed: Option<u32>,
     /// データを登録・削除するときに必要なトークン。`None`なら、このPCからだけトークンなしで許可する
     pub write_token: Option<String>,
@@ -104,6 +104,9 @@ pub struct GraphRequest {
     /// 配置後にノードの重なりを取り除くかどうか(論文にない追加の処理)
     #[serde(default)]
     pub remove_overlaps: bool,
+    /// 配置の縦横比を保って描画領域に収めるかどうか(論文にない追加の処理)
+    #[serde(default)]
+    pub keep_aspect: bool,
     /// 検索対象のコレクション。省略時は`default`
     #[serde(default)]
     pub collection: Option<String>,
@@ -529,6 +532,7 @@ impl App {
         result: &SearchResult,
         graph_type: GraphType,
         layout_type: LayoutType,
+        fit: Fit,
         seed: Option<u32>,
         remove_overlaps: bool,
     ) -> Placement {
@@ -538,9 +542,9 @@ impl App {
             // SEは乱数を使わず、MDSは初期値によらず同じ解に収束する
             if layout_type.is_randomized() { time_seed() } else { 1 }
         });
-        let mut points = layout::place(layout_type, &graph, seed);
+        let mut points = layout::place(layout_type, &graph, fit, seed);
         if remove_overlaps {
-            points = layout::remove_overlaps(points);
+            points = layout::remove_overlaps(points, fit);
         }
         Placement { graph, points, seed }
     }
@@ -585,8 +589,14 @@ impl App {
             ));
         }
 
-        let placement =
-            self.place(&result, graph_type, layout_type, request.seed, request.remove_overlaps);
+        let placement = self.place(
+            &result,
+            graph_type,
+            layout_type,
+            Fit::new(request.keep_aspect),
+            request.seed,
+            request.remove_overlaps,
+        );
 
         let query_name = parse_name(&request.name);
         let nodes: Vec<Node> = result

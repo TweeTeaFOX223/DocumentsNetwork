@@ -23,7 +23,7 @@ use utoipa::{Modify, OpenApi, ToSchema};
 use crate::collection::{self, Collection, Refused, Saved, Summary};
 use crate::dataset::{self, Dataset};
 use crate::graph::GraphType;
-use crate::layout::{LayoutType, HEIGHT, WIDTH};
+use crate::layout::{Fit, LayoutType, HEIGHT, WIDTH};
 use crate::search::{cosine, Hit, Ranking, SearchResult};
 use crate::server::{App, Conditions, Contribution};
 use crate::validation::Report;
@@ -131,6 +131,11 @@ struct GraphRequest {
     #[serde(default)]
     #[schema(default = false)]
     remove_overlaps: bool,
+    /// 配置の縦横比を保つかどうか(論文にない追加の処理)。`false`では、描画領域いっぱいに
+    /// 縦と横を別々の倍率で広げる。`true`では、最も大きく描ける角度に回し、同じ倍率で広げる
+    #[serde(default)]
+    #[schema(default = false)]
+    keep_aspect: bool,
     /// 検索対象のコレクション。省略時は起動時に読み込んだ`default`
     #[schema(example = "default")]
     collection: Option<String>,
@@ -530,6 +535,7 @@ async fn graph(
             &result,
             request.graph,
             request.layout,
+            Fit::new(request.keep_aspect),
             request.seed,
             request.remove_overlaps,
         );

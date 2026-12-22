@@ -90,9 +90,10 @@ export async function handleFormSubmit(event)
         setLatestGraphInfo(query, store.networkOption);
         const isTextInUrl = saveConditionsToUrl(query, store.networkOption, isRestoring);
         const overlapLabel = store.networkOption.removeOverlaps ? "・「重なり除去」" : "";
+        const aspectLabel = store.networkOption.keepAspect ? "・「縦横比を保つ」" : "";
         const rankingLabel = store.networkOption.ranking === "TFIDF" ? "" : `・「${rankingLabelMap[store.networkOption.ranking]}」`;
         const weightLabel = store.wordWeights.size > 0 ? `・「${store.wordWeights.size}語の重みを変更」` : "";
-        setGenerationStatus(`「${query.name}」・「${visualLabel}」・「${graphLabel}」・「${store.networkOption.search}件」${overlapLabel}${rankingLabel}${weightLabel}のグラフを「${generationSec}秒」で生成済み` +
+        setGenerationStatus(`「${query.name}」・「${visualLabel}」・「${graphLabel}」・「${store.networkOption.search}件」${overlapLabel}${aspectLabel}${rankingLabel}${weightLabel}のグラフを「${generationSec}秒」で生成済み` +
             (isTextInUrl ? "" : `（文章が${maxUrlTextLength.toLocaleString("ja-JP")}文字を超えるため、URLに残したのは設定だけです）`));
         updateLogGeneration(result.logRecord, {
             fileName: query.name,
@@ -100,6 +101,7 @@ export async function handleFormSubmit(event)
             graph: graphLabel,
             search: `${store.networkOption.search}件`,
             removeOverlaps: store.networkOption.removeOverlaps,
+            keepAspect: store.networkOption.keepAspect,
             ranking: store.networkOption.ranking,
             elapsedMs: Math.round(generationMs),
             elapsedSeconds: Number(generationSec)

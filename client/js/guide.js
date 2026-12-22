@@ -35,12 +35,12 @@ sequenceDiagram
     U->>C: クエリ文書を入力し、配置方法・グラフの種類・検索件数を選択
     C->>M: text(クエリ文書の原文)
     M-->>C: wakachiSentence(単語に分けた文章)
-    C->>A: name / normalText / wakachiText / networkType / graphType / searchNum / removeOverlaps / ranking
+    C->>A: name / normalText / wakachiText / networkType / graphType / searchNum / removeOverlaps / keepAspect / ranking
     A->>D: 単語に分けたクエリ文書と検索件数
     D->>D: 類似文書を検索し、<br/>類似貢献度を計算
     D-->>A: 類似文書・類似度・類似貢献度
     A->>A: 構成グラフ(KNN / MST / HML / MKNN)を作成
-    A->>A: 座標(SE / MDS / CE / KK)を計算し、<br/>指定があれば重なりを取り除く
+    A->>A: 座標(SE / MDS / CE / KK / KKCE)を計算し、<br/>指定があれば重なりを取り除く
     A-->>C: nodes(座標・説明語・順位・類似度・貢献の大きい単語・本文)<br/>edges(つながりと類似度) / seed
     C->>C: ネットワーク図・凡例・検索結果の一覧を表示
     C->>C: cv と on(と論文外の参考指標)を計算し、<br/>評価と比較散布図を更新

@@ -1,4 +1,4 @@
-//! 構成グラフのノードを2次元平面に配置する(SE / MDS / CE / KK)。
+//! 構成グラフのノードを2次元平面に配置する(SE / MDS / CE / KKと、論文にない追加のKKCE)。
 //!
 //! MDS・CE・KKの計算式と計算順序は、元のC版(mds.c / ce.c / kk.c)に合わせている。
 
@@ -37,6 +37,31 @@ pub enum LayoutType {
     /// ばねモデル法
     #[default]
     Kk,
+    /// ばねモデル法にクロスエントロピー法を混ぜた方法(論文にない追加の手法)
+    Kkce,
+}
+
+/// 計算した配置を、描画領域に収める方法。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Fit {
+    /// 縦と横を別々の倍率で、描画領域いっぱいに広げる(論文の方法)
+    #[default]
+    Stretch,
+    /// 最も大きく描ける角度に回し、縦と横を同じ倍率で広げる(論文にない追加の処理)
+    KeepAspect,
+}
+
+impl Fit {
+    pub fn new(keep_aspect: bool) -> Self {
+        if keep_aspect { Self::KeepAspect } else { Self::Stretch }
+    }
+
+    fn apply(self, points: Vec<Point>) -> Vec<Point> {
+        match self {
+            Self::Stretch => stretch(points),
+            Self::KeepAspect => scale_evenly(points),
+        }
+    }
 }
 
 impl LayoutType {
@@ -46,18 +71,19 @@ impl LayoutType {
             "MDS" => Some(Self::Mds),
             "CE" => Some(Self::Ce),
             "KK" => Some(Self::Kk),
+            "KKCE" => Some(Self::Kkce),
             _ => None,
         }
     }
 
     /// C版で、実行のたびに初期配置が変わる手法かどうか。
     pub fn is_randomized(self) -> bool {
-        matches!(self, Self::Ce | Self::Kk)
+        matches!(self, Self::Ce | Self::Kk | Self::Kkce)
     }
 }
 
 /// グラフを配置し、描画領域に収まる座標を返す。`graph`は連結であること。
-pub fn place(kind: LayoutType, graph: &Graph, seed: u32) -> Vec<Point> {
+pub fn place(kind: LayoutType, graph: &Graph, fit: Fit, seed: u32) -> Vec<Point> {
     // ノードが偶然重なると勾配が発散するため、その場合は続きの乱数で配置し直す
     let mut rng = Rng::new(seed);
     for _ in 0..10 {
@@ -66,12 +92,13 @@ pub fn place(kind: LayoutType, graph: &Graph, seed: u32) -> Vec<Point> {
             LayoutType::Mds => mds(graph, &mut rng),
             LayoutType::Ce => descend(CrossEntropy::new(graph), &mut rng),
             LayoutType::Kk => descend(Spring::new(graph), &mut rng),
+            LayoutType::Kkce => descend(Spring::new(graph), &mut rng).map(|p| mix(graph, p)),
         };
         if let Some(points) = points.filter(|p| p.iter().flatten().all(|v| v.is_finite())) {
-            return fit(points);
+            return fit.apply(points);
         }
     }
-    fit(circle(graph.len()))
+    fit.apply(circle(graph.len()))
 }
 
 /// 検索結果の`rank`番目(0はクエリ文書)のノードの半径。
@@ -100,7 +127,7 @@ pub fn overlaps(points: &[Point]) -> usize {
 /// 今の距離を目標にしたストレスを小さくし、元の配置の位置関係をできるだけ保ったまま広げる。
 /// ノード数が少ないため、PRISMの近接グラフの代わりに全組を使う。描画領域に収め直すと
 /// 縮んで再び重なることがあるため、重なりがなくなるまで繰り返す。
-pub fn remove_overlaps(points: Vec<Point>) -> Vec<Point> {
+pub fn remove_overlaps(points: Vec<Point>, fit: Fit) -> Vec<Point> {
     const ROUNDS: usize = 30;
     const EPOCHS: usize = 15;
     /// 重なりを解くときの、半径の和に対する余裕
@@ -151,7 +178,7 @@ pub fn remove_overlaps(points: Vec<Point>) -> Vec<Point> {
                 }
             }
         }
-        points = fit(points);
+        points = fit.apply(points);
         let count = overlaps(&points);
         if count < best.0 {
             best = (count, points.clone());
@@ -171,7 +198,7 @@ fn circle(n: usize) -> Vec<Point> {
 }
 
 /// 上下左右に1%の余白を残して描画領域いっぱいに広げ、小数点以下6桁に丸める。
-fn fit(mut points: Vec<Point>) -> Vec<Point> {
+fn stretch(mut points: Vec<Point>) -> Vec<Point> {
     for (axis, size) in [WIDTH, HEIGHT].into_iter().enumerate() {
         let min = points.iter().map(|p| p[axis]).fold(f64::INFINITY, f64::min);
         let max = points.iter().map(|p| p[axis]).fold(f64::NEG_INFINITY, f64::max);
@@ -179,6 +206,37 @@ fn fit(mut points: Vec<Point>) -> Vec<Point> {
         for p in &mut points {
             let ratio = if range > 0.0 { (p[axis] - min) / range } else { 0.5 };
             p[axis] = ((0.98 * size * ratio + 0.01 * size) * 1e6).round() / 1e6;
+        }
+    }
+    points
+}
+
+/// 最も大きく描ける角度に回し、縦と横を同じ倍率で広げて、描画領域の中央に置く。
+/// 余白と丸め方は[`stretch`]に合わせる。
+fn scale_evenly(points: Vec<Point>) -> Vec<Point> {
+    let size = [WIDTH, HEIGHT];
+    let mut best = (0.0, points.clone(), [0.0; 2]);
+    // 180度回すと、上下左右が入れ替わるだけで大きさは変わらない
+    for degree in (0..180).step_by(2) {
+        let (sin, cos) = f64::from(degree).to_radians().sin_cos();
+        let turned: Vec<Point> =
+            points.iter().map(|p| [cos * p[0] - sin * p[1], sin * p[0] + cos * p[1]]).collect();
+        let range = [0, 1].map(|axis| {
+            let values = turned.iter().map(|p| p[axis]);
+            (values.clone().fold(f64::INFINITY, f64::min), values.fold(f64::NEG_INFINITY, f64::max))
+        });
+        let scale = (0..2)
+            .map(|axis| 0.98 * size[axis] / (range[axis].1 - range[axis].0))
+            .fold(f64::INFINITY, f64::min);
+        if scale.is_finite() && scale > best.0 {
+            best = (scale, turned, range.map(|(min, max)| (min + max) / 2.0));
+        }
+    }
+    let (scale, mut points, center) = best;
+    for p in &mut points {
+        for axis in 0..2 {
+            let value = size[axis] / 2.0 + scale * (p[axis] - center[axis]);
+            p[axis] = (value * 1e6).round() / 1e6;
         }
     }
     points
@@ -474,6 +532,85 @@ impl Energy for CrossEntropy {
     }
 }
 
+/// ばねモデル法の配置から始めて、ばねモデル法とクロスエントロピー法の目的関数の和を小さくする
+/// (論文にない追加の手法)。
+///
+/// 結ばれたノードが近くに集まりやすくなり、近傍の保存率と交差数が良くなる。代わりに、
+/// エッジの長さのばらつきは少し大きくなる。
+fn mix(graph: &Graph, points: Vec<Point>) -> Vec<Point> {
+    /// クロスエントロピー法の目的関数に掛ける重み。大きくすると、まとまりの中でノードが重なりやすい
+    const WEIGHT: f64 = 0.3;
+    const STEPS: i32 = 600;
+    /// 最初の移動量。ばねモデル法の座標では、エッジの目標の長さが1になる
+    const RATE: f64 = 0.05;
+    /// 移動量を決めるAdam(Kingma, Ba 2015)の係数
+    const DECAY: [f64; 2] = [0.9, 0.999];
+    /// 同じ座標のノードで値が発散しないようにするための、距離の2乗の下限
+    const MIN_SQUARED: f64 = 1.0e-9;
+
+    let n = points.len();
+    let (spring, entropy) = (Spring::new(graph), CrossEntropy::new(graph));
+    let zoom = entropy_zoom(&entropy, &points, MIN_SQUARED);
+    let mut points = points;
+    let mut best = (f64::INFINITY, points.clone());
+    let mut moments = vec![[[0.0; 2]; 2]; n];
+    for step in 1..=STEPS {
+        let mut total = 0.0;
+        let mut force = vec![[0.0; 2]; n];
+        for i in 0..n {
+            for j in i + 1..n {
+                let (d, squared) = difference(points[i], points[j]);
+                let squared = squared.max(MIN_SQUARED);
+                let (a, pull) = spring.pair(i, j, squared);
+                let (b, push) = entropy.pair(i, j, zoom * squared);
+                total += a + WEIGHT * b;
+                // `Spring`の係数は勾配の半分なので2倍する
+                let slope = 2.0 * pull + WEIGHT * zoom * push;
+                for h in 0..2 {
+                    force[i][h] += slope * d[h];
+                    force[j][h] -= slope * d[h];
+                }
+            }
+        }
+        if total < best.0 {
+            best = (total, points.clone());
+        }
+        let rate = RATE * (1.0 - f64::from(step - 1) / f64::from(STEPS));
+        for i in 0..n {
+            for h in 0..2 {
+                let f = force[i][h];
+                let mut estimate = [f, f * f];
+                for k in 0..2 {
+                    moments[i][h][k] = DECAY[k] * moments[i][h][k] + (1.0 - DECAY[k]) * estimate[k];
+                    estimate[k] = moments[i][h][k] / (1.0 - DECAY[k].powi(step));
+                }
+                points[i][h] += rate * estimate[0] / (estimate[1].sqrt() + 1e-12);
+            }
+        }
+    }
+    best.1
+}
+
+/// クロスエントロピー法の目的関数が最も小さくなるように配置を拡大するときの、倍率の2乗。
+///
+/// 2つの方法では、エッジのちょうどよい長さが違う。そろえないと、和を小さくするときに
+/// 全体の大きさを奪い合う。目的関数は倍率の2乗について凸なので、傾きが0になる点を二分法で求める。
+fn entropy_zoom(entropy: &CrossEntropy, points: &[Point], min_squared: f64) -> f64 {
+    let (mut low, mut high) = (-10.0_f64, 10.0_f64);
+    for _ in 0..40 {
+        let middle = (low + high) / 2.0;
+        let mut slope = 0.0;
+        for i in 0..points.len() {
+            for j in i + 1..points.len() {
+                let squared = difference(points[i], points[j]).1.max(min_squared);
+                slope -= entropy.pair(i, j, middle.exp() * squared).1 * squared;
+            }
+        }
+        if slope > 0.0 { high = middle } else { low = middle }
+    }
+    ((low + high) / 2.0).exp()
+}
+
 /// ばねモデル法。最短経路長をばねの自然長とみなす。
 struct Spring {
     length: Vec<Vec<f64>>,
@@ -552,7 +689,7 @@ mod tests {
             })
             .collect();
         assert!(overlaps(&points) > 100);
-        let moved = remove_overlaps(points.clone());
+        let moved = remove_overlaps(points.clone(), Fit::Stretch);
         assert_eq!(overlaps(&moved), 0);
         for p in &moved {
             assert!((0.0..=WIDTH).contains(&p[0]) && (0.0..=HEIGHT).contains(&p[1]));
@@ -564,9 +701,72 @@ mod tests {
     }
 
     #[test]
+    fn 縦横比を保つと距離の比が変わらない() {
+        let points = vec![[0.0, 0.0], [1.0, 0.2], [3.0, 5.0], [-1.0, 2.0]];
+        let moved = Fit::KeepAspect.apply(points.clone());
+        let distance = |p: &[Point], i: usize, j: usize| difference(p[i], p[j]).1.sqrt();
+        let scale = distance(&moved, 0, 1) / distance(&points, 0, 1);
+        for i in 0..points.len() {
+            assert!((0.0..=WIDTH).contains(&moved[i][0]) && (0.0..=HEIGHT).contains(&moved[i][1]));
+            for j in 0..i {
+                assert!((distance(&moved, i, j) / distance(&points, i, j) / scale - 1.0).abs() < 1e-6);
+            }
+        }
+        // 縦長の配置は、横長の描画領域に合わせて回す
+        let tall = Fit::KeepAspect.apply(vec![[0.0, 0.0], [0.1, 5.0], [0.0, 10.0]]);
+        assert!((tall[0][0] - tall[2][0]).abs() > 0.9 * WIDTH);
+    }
+
+    #[test]
+    fn 縦横比を保つ処理は広がりのない配置でも値が壊れない() {
+        assert_eq!(Fit::KeepAspect.apply(vec![[3.0, 3.0]; 3]), vec![[WIDTH / 2.0, HEIGHT / 2.0]; 3]);
+        for p in Fit::KeepAspect.apply(vec![[0.0, 0.0], [1.0, 1.0]]) {
+            assert!((0.0..=WIDTH).contains(&p[0]) && (0.0..=HEIGHT).contains(&p[1]));
+        }
+    }
+
+    #[test]
+    fn kkceは結ばれたノードを相対的に近づける() {
+        // 6ノードの完全グラフを3つ、1本ずつの線で輪につなぐ
+        let mut graph: Graph = vec![Vec::new(); 18];
+        let mut link = |a: usize, b: usize| {
+            graph[a].push(b);
+            graph[b].push(a);
+        };
+        for c in 0..3 {
+            for i in 0..6 {
+                for j in 0..i {
+                    link(c * 6 + i, c * 6 + j);
+                }
+            }
+            link(c * 6, (c * 6 + 7) % 18);
+        }
+        // まとまりの中の距離の平均を、全体の距離の平均で割った値
+        let spread = |kind| {
+            let points = place(kind, &graph, Fit::KeepAspect, 1);
+            let (mut inside, mut all) = ((0.0, 0.0), (0.0, 0.0));
+            for i in 0..18 {
+                for j in 0..i {
+                    let length = difference(points[i], points[j]).1.sqrt();
+                    all = (all.0 + length, all.1 + 1.0);
+                    if i / 6 == j / 6 {
+                        inside = (inside.0 + length, inside.1 + 1.0);
+                    }
+                }
+            }
+            (inside.0 / inside.1) / (all.0 / all.1)
+        };
+        assert!(spread(LayoutType::Kkce) < spread(LayoutType::Kk));
+        assert_eq!(
+            place(LayoutType::Kkce, &graph, Fit::Stretch, 5),
+            place(LayoutType::Kkce, &graph, Fit::Stretch, 5)
+        );
+    }
+
+    #[test]
     fn 重なりがなければ配置を変えない() {
         let points = vec![[16.0, 7.0], [800.0, 350.0], [1584.0, 693.0]];
-        assert_eq!(remove_overlaps(points.clone()), points);
+        assert_eq!(remove_overlaps(points.clone(), Fit::Stretch), points);
     }
 
     #[test]

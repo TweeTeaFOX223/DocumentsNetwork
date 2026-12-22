@@ -36,6 +36,30 @@ test("配置方法などの設定を変えると、送る内容と表示に反�
     await expect(page.locator("#box-quality")).toContainText("配置後にノードの重なりを取り除いています");
 });
 
+test("論文外の配置方法と縦横比の設定を送り、URLから元に戻せる", async ({ page, context }) => {
+    await openWithGraph(page);
+    await page.check('input[name="visual"][value="KKCE"]');
+    await page.check("#keep-aspect");
+    expect(await generate(page)).toMatchObject({ networkType: "KKCE", keepAspect: true });
+    await expect(page.locator("#generation-status")).toContainText("「ばねモデル＋CE混合(KKCE)」");
+    await expect(page.locator("#generation-status")).toContainText("「縦横比を保つ」");
+    await expect(page.locator("#box-quality")).toContainText("配置の縦横比を保って描いています");
+    // 散布図では、名前の一部が同じCEやKKと区別する
+    const colors = await page.locator("#box-quality .quality-legend i").evaluateAll((items) => items.map((item) => item.style.background));
+    expect(new Set(colors).size).toBe(colors.length);
+
+    const other = await context.newPage();
+    await other.goto(page.url());
+    await waitForGraph(other);
+    await expect(other.locator('input[name="visual"][value="KKCE"]')).toBeChecked();
+    await expect(other.locator("#keep-aspect")).toBeChecked();
+    await other.close();
+
+    await page.uncheck("#keep-aspect");
+    expect(await generate(page)).not.toHaveProperty("keepAspect");
+    await expect(page.locator("#box-quality")).not.toContainText("配置の縦横比を保って描いています");
+});
+
 test("検索方法をBM25にすると順位が変わり、評価に注意書きを出す", async ({ page }) => {
     await openWithGraph(page);
     const before = await topResults(page);

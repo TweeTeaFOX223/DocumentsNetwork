@@ -25,7 +25,7 @@
                         </div>
                         <dl id="dataset-facts" class="dataset-facts"></dl>
                         <div id="dataset-warnings"></div>
-                        <p class="dataset-panel-note">データの形式と検証の内容は、READMEの「検索対象の文章データを配置」で説明しています。サーバーを起動せずに検証だけ行うには、<code>documents-network check</code> を使います。</p>
+                        <p class="dataset-panel-note">データの形式と検証の内容は、説明書の「データの用意」（docs/data.md）で説明しています。サーバーを起動せずに検証だけ行うには、<code>documents-network check</code> を使います。</p>
                     </div>
                 </details>
                 <button id="open-architecture-guide" class="button is-basic" type="button">アプリのシーケンス図</button>
@@ -69,7 +69,9 @@
                         <label class="option-item"><input type="radio" name="visual" value="CE">クロスエントロピー法(CE)</label>
                         <label class="option-item"><input type="radio" name="visual" value="MDS">多次元尺度法(MDS)</label>
                         <label class="option-item"><input type="radio" name="visual" value="SE">スペクトラル法(SE)</label>
-                        <label class="option-item is-separated"><input type="checkbox" id="remove-overlaps">配置後に重なりを除去 <span class="option-badge is-extra">論文外</span></label>
+                        <label class="option-item"><input type="radio" name="visual" value="KKCE">ばねモデル＋CE混合(KKCE) <span class="option-badge is-extra">論文外</span></label>
+                        <label class="option-item is-separated"><input type="checkbox" id="keep-aspect">縦横比を保つ <span class="option-badge is-extra">論文外</span></label>
+                        <label class="option-item"><input type="checkbox" id="remove-overlaps">配置後に重なりを除去 <span class="option-badge is-extra">論文外</span></label>
                     </div>
                 </fieldset>
                 <fieldset class="option-group">
@@ -162,10 +164,10 @@
                         <pre id="debug-error" class="debug-pre"></pre>
                         <div class="experiment-feature-block">
                             <p class="experiment-feature-note">
-                                実験用機能です。64通り（配置方法4 × グラフの種類4 × 検索件数4）の一括実行を行います。
+                                実験用機能です。80通り（配置方法5 × グラフの種類4 × 検索件数4）の一括実行を行います。
                             </p>
                             <button type="button" class="button is-primary experiment-run-button" id="run-all-combinations">
-                                入力中のクエリ文書で全設定の実験(64通り)を実行してZIP保存
+                                入力中のクエリ文書で全設定の実験(80通り)を実行してZIP保存
                             </button>
                         </div>
                     </div>
@@ -203,7 +205,7 @@
                         <ul>
                             <li>文書同士が「どの説明語の観点で類似しているか」を類似貢献度ベクトルとして表し、その構造をネットワーク図で可視化します。</li>
                             <li><strong>グラフの種類</strong>では KNN / MST / HML により、どの文書対をエッジで結ぶかを決めます。論文にない追加の選択肢として、相互K近傍＋MST（MKNN）もあります。</li>
-                            <li><strong>配置方法</strong>では SE / MDS / CE / KK により、ノードを 2 次元平面へ配置します。論文にない追加の処理として、配置後にノードの重なりを取り除くこともできます。</li>
+                            <li><strong>配置方法</strong>では SE / MDS / CE / KK により、ノードを 2 次元平面へ配置します。論文にない追加の選択肢として、KK に CE を混ぜた KKCE、配置の縦横比を保つ処理、配置後にノードの重なりを取り除く処理もあります。</li>
                             <li>説明語ごとのカテゴリ色、ノード位置、エッジ構造を同時に見ることで、検索結果全体の類似構造と局所的な文書群を把握しやすくしています。</li>
                             <li>可視化品質は <code>cv</code>（エッジ長の変動係数）と <code>on</code>（重なっているノードの組の数）で定量評価し、複数手法の比較も画面上で確認できます。</li>
                         </ul>
