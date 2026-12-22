@@ -128,6 +128,7 @@ export function getOptionSuffix(option)
         option.keepAspect ? "_縦横比維持" : "",
         option.stableLayout ? "_形を安定" : "",
         option.distinctKeywords ? "_色の偏り減" : "",
+        option.blendSimilarity ? "_通常の類似度も使用" : "",
         option.ranking === "TFIDF" ? "" : `_${rankingLabelMap[option.ranking]}`,
         Object.keys(option.weights).length > 0 ? "_重み変更" : ""
     ].join("");

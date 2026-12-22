@@ -19,9 +19,9 @@ use crate::api::{self, Problem, ProblemCode};
 use crate::collection::{Collection, Collections};
 use crate::dataset::{parse_name, Dataset};
 use crate::graph::{self, Graph, GraphType};
-use crate::layout::{self, Fit, LayoutType, Point, Style};
+use crate::layout::{self, Fit, LayoutType, Point, Style, HEIGHT, WIDTH};
 use crate::overview::{self, Labels, MapLayout};
-use crate::search::{cosine, Hit, Options, Ranking, SearchResult};
+use crate::search::{cosine, Hit, Options, Ranking, SearchResult, Vector};
 use crate::semantic::{Embedding, Semantic};
 use crate::tokenizer::Tokenizer;
 use crate::validation::thousands;
@@ -68,8 +68,10 @@ pub struct Conditions {
     pub weights: HashMap<String, f64>,
     /// 結果に含めない文書(0始まり)
     pub exclude: Option<usize>,
-    /// 検索結果の多くに共通する単語を、説明語に選ばれにくくする
+    /// 色の偏りが減るように、図全体の説明語をまとめて選ぶ
     pub distinct_keywords: bool,
+    /// 線を結ぶときに、通常の類似度も使う
+    pub blend_similarity: bool,
 }
 
 /// 接続の制限。
@@ -116,9 +118,15 @@ pub struct GraphRequest {
     /// 似た条件の図が似た形になるようにするかどうか(論文にない追加の処理)
     #[serde(default)]
     pub stable_layout: bool,
-    /// 検索結果の多くに共通する単語を、説明語に選ばれにくくするかどうか(論文にない追加の処理)
+    /// 前の図での文書の位置。`stableLayout`のときに、同じ文書が近い位置に残るようにする。省略してもよい
+    #[serde(default)]
+    pub previous: Vec<PreviousNode>,
+    /// 色の偏りが減るように、図全体の説明語をまとめて選ぶかどうか(論文にない追加の処理)
     #[serde(default)]
     pub distinct_keywords: bool,
+    /// 線を結ぶときに、類似貢献度と通常の類似度の平均を使うかどうか(論文にない追加の処理)
+    #[serde(default)]
+    pub blend_similarity: bool,
     /// 検索対象のコレクション。省略時は`default`
     #[serde(default)]
     pub collection: Option<String>,
@@ -131,6 +139,15 @@ pub struct GraphRequest {
     /// 結果に含めない文書のデータ内の順番(1始まり)。検索対象の文書をクエリにしたとき、それ自身を除くのに使う
     #[serde(default)]
     pub exclude_document: Option<usize>,
+}
+
+/// 前の図での文書の位置。
+#[derive(Clone, Deserialize)]
+pub struct PreviousNode {
+    /// 文書のデータ内の順番(1始まり)。検索対象にないクエリ文書は0
+    pub document: usize,
+    pub x: f64,
+    pub y: f64,
 }
 
 #[derive(Serialize)]
@@ -224,18 +241,21 @@ struct ConcentrationResponse {
 /// 検索結果から作ったグラフと、その配置。
 pub struct Placement {
     pub graph: Graph,
+    /// 線を結ぶのに使った、検索結果と同じ順に並ぶベクトル
+    links: Vec<Vector>,
     /// 検索結果と同じ順に並ぶ座標
     pub points: Vec<Point>,
     pub seed: u32,
 }
 
 impl Placement {
-    /// 線で結ぶ2つの文書の位置。同じ組は一度だけ返す。
-    pub fn edges(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+    /// 線で結ぶ2つの文書の位置と、線を結ぶのに使った類似度。同じ組は一度だけ返す。
+    pub fn edges(&self) -> impl Iterator<Item = (usize, usize, f64)> + '_ {
         self.graph
             .iter()
             .enumerate()
             .flat_map(|(i, row)| row.iter().filter(move |&&k| k > i).map(move |&k| (i, k)))
+            .map(|(i, k)| (i, k, cosine(&self.links[i], &self.links[k])))
     }
 }
 
@@ -529,6 +549,15 @@ fn parse_exclude(id: Option<usize>) -> Result<Option<usize>, BadRequest> {
         .transpose()
 }
 
+/// 前の図の位置を、文書の番号から引けるようにする。
+fn parse_previous(nodes: &[PreviousNode]) -> Result<HashMap<usize, Point>, BadRequest> {
+    let is_inside = |node: &PreviousNode| (0.0..=WIDTH).contains(&node.x) && (0.0..=HEIGHT).contains(&node.y);
+    if nodes.len() > MAX_NODES || !nodes.iter().all(is_inside) {
+        return Err(BadRequest("previousの値が不正です。".to_owned()));
+    }
+    Ok(nodes.iter().map(|node| (node.document, [node.x, node.y])).collect())
+}
+
 impl App {
     /// `dataset`を`default`のコレクションにする。APIで登録したデータの保存先は、
     /// `collections.open_store`で後から決める。
@@ -563,7 +592,7 @@ impl App {
         limit: usize,
         conditions: Conditions,
     ) -> Result<SearchResult, String> {
-        let Conditions { ranking, weights, exclude, distinct_keywords } = conditions;
+        let Conditions { ranking, weights, exclude, distinct_keywords, blend_similarity } = conditions;
         if weights.len() > MAX_WEIGHTS {
             return Err(format!("weightsに指定できる単語は{MAX_WEIGHTS}個までです。"));
         }
@@ -580,26 +609,28 @@ impl App {
             }
             _ => None,
         };
-        Ok(index.search_with(words, limit, &Options { ranking, weights, exclude, distinct_keywords, semantic }))
+        let options = Options { ranking, weights, exclude, distinct_keywords, blend_similarity, semantic };
+        Ok(index.search_with(words, limit, &options))
     }
 
-    /// 検索結果からグラフを作り、座標を計算する。
+    /// 検索結果からグラフを作り、座標を計算する。`previous`は、前の図での各文書の位置。
     pub fn place(
         &self,
         result: &SearchResult,
         graph_type: GraphType,
         layout_type: LayoutType,
         style: Style,
+        previous: &[Option<Point>],
         seed: Option<u32>,
     ) -> Placement {
-        let vectors: Vec<_> = result.hits.iter().map(|h| h.contribution.clone()).collect();
-        let graph = graph::build(graph_type, &vectors, result.vocabulary);
+        let (links, vocabulary) = result.links();
+        let graph = graph::build(graph_type, &links, vocabulary);
         let seed = seed.or(self.seed).unwrap_or_else(|| {
             // SEは乱数を使わず、MDSは初期値によらず同じ解に収束する
             if layout_type.is_randomized() && !style.stable { time_seed() } else { 1 }
         });
-        let points = layout::arrange(layout_type, &graph, style, seed);
-        Placement { graph, points, seed }
+        let points = layout::arrange(layout_type, &graph, style, previous, seed);
+        Placement { graph, links, points, seed }
     }
 
     fn required_collection(&self, name: Option<&str>) -> Result<Arc<Collection>, BadRequest> {
@@ -643,6 +674,7 @@ impl App {
             None => Ranking::default(),
         };
         let exclude = parse_exclude(request.exclude_document)?;
+        let previous = parse_previous(&request.previous)?;
 
         let wakachi = match request.wakachi_text {
             Some(text) => text,
@@ -655,12 +687,16 @@ impl App {
             weights: request.weights,
             exclude,
             distinct_keywords: request.distinct_keywords,
+            blend_similarity: request.blend_similarity,
         };
         let result = self.search(&collection, &wakachi, limit, conditions).map_err(BadRequest)?;
         if result.hits.len() < 2 {
             return Err(BadRequest(NO_SIMILAR_DOCUMENTS.to_owned()));
         }
 
+        // 検索対象の文書をクエリにしたときは、前の図のその文書の位置を引き継ぐ
+        let number = |hit: &Hit| hit.document.or(exclude).map_or(0, |document| document + 1);
+        let previous: Vec<_> = result.hits.iter().map(|hit| previous.get(&number(hit)).copied()).collect();
         let placement = self.place(
             &result,
             graph_type,
@@ -670,6 +706,7 @@ impl App {
                 stable: request.stable_layout,
                 remove_overlaps: request.remove_overlaps,
             },
+            &previous,
             request.seed,
         );
 
@@ -702,12 +739,12 @@ impl App {
             .collect();
         let edges = placement
             .edges()
-            .map(|(i, k)| Edge {
+            .map(|(i, k, similarity)| Edge {
                 x1: nodes[i].cx,
                 y1: nodes[i].cy,
                 x2: nodes[k].cx,
                 y2: nodes[k].cy,
-                similarity: cosine(&result.hits[i].contribution, &result.hits[k].contribution),
+                similarity,
                 source_id: nodes[i].id,
                 source_file_name: nodes[i].file_name.clone(),
                 target_id: nodes[k].id,

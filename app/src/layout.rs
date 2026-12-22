@@ -21,6 +21,8 @@ const MAX_UPDATES: usize = 10_000_000;
 const CONVERGED: f64 = 1.0e-4;
 /// コレスキー分解で正定値とみなす下限。
 const MIN_PIVOT: f64 = 1.0e-4;
+/// 前の図に続けて描くために必要な、共通するノードの数
+const MIN_SHARED: usize = 3;
 
 pub type Point = [f64; 2];
 
@@ -49,6 +51,8 @@ pub enum Fit {
     Stretch,
     /// 最も大きく描ける角度に回し、縦と横を同じ倍率で広げる(論文にない追加の処理)
     KeepAspect,
+    /// 回さずに、縦と横を同じ倍率で広げる。前の図に続けて描くときに使う
+    KeepAngle,
 }
 
 impl Fit {
@@ -59,7 +63,8 @@ impl Fit {
     fn apply(self, points: Vec<Point>) -> Vec<Point> {
         match self {
             Self::Stretch => stretch(points),
-            Self::KeepAspect => scale_evenly(points),
+            Self::KeepAspect => scale_evenly(points, 180),
+            Self::KeepAngle => scale_evenly(points, 1),
         }
     }
 }
@@ -94,16 +99,98 @@ impl LayoutType {
 }
 
 /// `style`に従ってグラフを配置する。ノードは検索結果の順位の順に並んでいること。
-pub fn arrange(kind: LayoutType, graph: &Graph, style: Style, seed: u32) -> Vec<Point> {
+///
+/// `previous`は、前の図での各ノードの位置。`style.stable`のときだけ使い、前の図と同じ文書が
+/// 近い位置に残るようにする。前の図がなければ空にする。
+pub fn arrange(
+    kind: LayoutType,
+    graph: &Graph,
+    style: Style,
+    previous: &[Option<Point>],
+    seed: u32,
+) -> Vec<Point> {
     let Style { fit, stable, remove_overlaps: remove } = style;
+    let follows = stable && previous.iter().flatten().count() >= MIN_SHARED;
+    if follows {
+        if let Some(mut points) = follow(kind, graph, fit, previous, seed) {
+            orient_to(&mut points, previous);
+            return points;
+        }
+    }
     let mut points = if stable { place_from_mds(kind, graph, fit, seed) } else { place(kind, graph, fit, seed) };
     if remove {
         points = remove_overlaps(points, fit);
     }
-    if stable {
+    if follows {
+        orient_to(&mut points, previous);
+    } else if stable {
         orient(&mut points);
     }
     points
+}
+
+/// KKとKKCEを、前の図の位置から計算する。ほかの配置方法と、計算できなかった場合は`None`。
+fn follow(
+    kind: LayoutType,
+    graph: &Graph,
+    fit: Fit,
+    previous: &[Option<Point>],
+    seed: u32,
+) -> Option<Vec<Point>> {
+    if !matches!(kind, LayoutType::Kk | LayoutType::Kkce) {
+        return None;
+    }
+    let mut points = spring_from(graph, fill(graph, previous), &mut Rng::new(seed))?;
+    if kind == LayoutType::Kkce {
+        points = mix(graph, points);
+    }
+    if !points.iter().flatten().all(|v| v.is_finite()) {
+        return None;
+    }
+    // 最も大きく描ける角度に回すと位置が変わるため、前の図の角度のまま収める。
+    // その分だけ小さくなって重なりが増えるので、取り除く
+    let fit = if fit == Fit::KeepAspect { Fit::KeepAngle } else { fit };
+    Some(remove_overlaps(fit.apply(turn_to(points, previous)), fit))
+}
+
+/// 前の図にないノードを、線で結ばれたノードの真ん中に置く。
+fn fill(graph: &Graph, previous: &[Option<Point>]) -> Vec<Point> {
+    let mut points = previous.to_vec();
+    loop {
+        let added: Vec<(usize, Point)> = (0..points.len())
+            .filter(|&i| points[i].is_none())
+            .filter_map(|i| {
+                let near: Vec<Point> = graph[i].iter().filter_map(|&j| points[j]).collect();
+                let mean = |axis: usize| near.iter().map(|p| p[axis]).sum::<f64>() / near.len() as f64;
+                (!near.is_empty()).then(|| (i, [mean(0), mean(1)]))
+            })
+            .collect();
+        if added.is_empty() {
+            break;
+        }
+        for (i, point) in added {
+            points[i] = Some(point);
+        }
+    }
+    points.into_iter().map(|p| p.unwrap_or([WIDTH / 2.0, HEIGHT / 2.0])).collect()
+}
+
+/// 前の図にもあるノードの位置が最もよく合う角度に回す。
+fn turn_to(points: Vec<Point>, previous: &[Option<Point>]) -> Vec<Point> {
+    let pairs: Vec<(Point, Point)> = points.iter().zip(previous).filter_map(|(&p, old)| Some((p, (*old)?))).collect();
+    let mean = |of: fn(&(Point, Point)) -> Point, axis: usize| {
+        pairs.iter().map(|pair| of(pair)[axis]).sum::<f64>() / pairs.len() as f64
+    };
+    let new = [mean(|p| p.0, 0), mean(|p| p.0, 1)];
+    let old = [mean(|p| p.1, 0), mean(|p| p.1, 1)];
+    let (mut along, mut across) = (0.0, 0.0);
+    for (p, q) in &pairs {
+        let (a, b) = ([p[0] - new[0], p[1] - new[1]], [q[0] - old[0], q[1] - old[1]]);
+        along += a[0] * b[0] + a[1] * b[1];
+        across += a[0] * b[1] - a[1] * b[0];
+    }
+    let (sin, cos) = across.atan2(along).sin_cos();
+    points.iter().map(|p| [cos * p[0] - sin * p[1], sin * p[0] + cos * p[1]]).collect()
 }
 
 /// KKとKKCEを、多次元尺度法の配置から計算する。ほかの配置方法と、計算できなかった場合は[`place`]と同じ。
@@ -123,9 +210,14 @@ fn place_from_mds(kind: LayoutType, graph: &Graph, fit: Fit, seed: u32) -> Vec<P
 
 /// 多次元尺度法の配置から始める、ばねモデル法。
 fn spring_from_mds(graph: &Graph, rng: &mut Rng) -> Option<Vec<Point>> {
+    let points = mds(graph, rng)?;
+    spring_from(graph, points, rng)
+}
+
+/// `points`の配置から始める、ばねモデル法。
+fn spring_from(graph: &Graph, mut points: Vec<Point>, rng: &mut Rng) -> Option<Vec<Point>> {
     /// 同じ座標のノードを離すための、初期配置のずれの幅
     const JITTER: f64 = 0.05;
-    let mut points = mds(graph, rng)?;
     let spring = Spring::new(graph);
     // ばねモデル法の目的関数が最小になる倍率に、大きさを合わせる
     let (mut linear, mut square) = (0.0, 0.0);
@@ -151,10 +243,26 @@ fn orient(points: &mut [Point]) {
     for (axis, size) in [WIDTH, HEIGHT].into_iter().enumerate() {
         let lean: f64 = points.iter().enumerate().map(|(rank, p)| (middle - rank as f64) * p[axis]).sum();
         if lean > 0.0 {
-            for p in points.iter_mut() {
-                p[axis] = ((size - p[axis]) * 1e6).round() / 1e6;
-            }
+            flip(points, axis, size);
         }
+    }
+}
+
+/// 左右と上下を、前の図からの移動が小さくなる場合に反転する。
+fn orient_to(points: &mut [Point], previous: &[Option<Point>]) {
+    for (axis, size) in [WIDTH, HEIGHT].into_iter().enumerate() {
+        let pairs: Vec<(f64, f64)> =
+            points.iter().zip(previous).filter_map(|(p, old)| Some((p[axis], (*old)?[axis]))).collect();
+        let moved = |of: &dyn Fn(f64) -> f64| pairs.iter().map(|&(new, old)| (of(new) - old).powi(2)).sum::<f64>();
+        if moved(&|new| size - new) < moved(&|new| new) {
+            flip(points, axis, size);
+        }
+    }
+}
+
+fn flip(points: &mut [Point], axis: usize, size: f64) {
+    for p in points {
+        p[axis] = ((size - p[axis]) * 1e6).round() / 1e6;
     }
 }
 
@@ -287,13 +395,13 @@ fn stretch(mut points: Vec<Point>) -> Vec<Point> {
     points
 }
 
-/// 最も大きく描ける角度に回し、縦と横を同じ倍率で広げて、描画領域の中央に置く。
+/// 0度から`limit`度未満のうち最も大きく描ける角度に回し、縦と横を同じ倍率で広げて、描画領域の中央に置く。
 /// 余白と丸め方は[`stretch`]に合わせる。
-fn scale_evenly(points: Vec<Point>) -> Vec<Point> {
+fn scale_evenly(points: Vec<Point>, limit: u32) -> Vec<Point> {
     let size = [WIDTH, HEIGHT];
     let mut best = (0.0, points.clone(), [0.0; 2]);
     // 180度回すと、上下左右が入れ替わるだけで大きさは変わらない
-    for degree in (0..180).step_by(2) {
+    for degree in (0..limit).step_by(2) {
         let (sin, cos) = f64::from(degree).to_radians().sin_cos();
         let turned: Vec<Point> =
             points.iter().map(|p| [cos * p[0] - sin * p[1], sin * p[0] + cos * p[1]]).collect();
@@ -855,7 +963,7 @@ mod tests {
         for kind in [LayoutType::Kk, LayoutType::Kkce, LayoutType::Mds, LayoutType::Se] {
             for fit in [Fit::Stretch, Fit::KeepAspect] {
                 let style = Style { fit, stable: true, remove_overlaps: false };
-                let first = arrange(kind, &graph, style, 1);
+                let first = arrange(kind, &graph, style, &[], 1);
                 for p in &first {
                     assert!((0.0..=WIDTH).contains(&p[0]) && (0.0..=HEIGHT).contains(&p[1]));
                 }
@@ -864,7 +972,7 @@ mod tests {
                     assert!(lean <= 1e-3, "{kind:?} {fit:?}: 上位が左上に寄る");
                 }
                 for seed in 2..6 {
-                    let moved = arrange(kind, &graph, style, seed);
+                    let moved = arrange(kind, &graph, style, &[], seed);
                     // 種は初期配置のわずかなずれに使うため、座標は完全には一致しない
                     let gaps = first.iter().zip(&moved).map(|(a, b)| difference(*a, *b).1.sqrt());
                     let mean = gaps.sum::<f64>() / first.len() as f64;
@@ -874,12 +982,57 @@ mod tests {
         }
         // 選ばなければ、論文の方法のまま
         for kind in [LayoutType::Se, LayoutType::Mds, LayoutType::Ce, LayoutType::Kk] {
-            assert_eq!(arrange(kind, &graph, Style::default(), 3), place(kind, &graph, Fit::Stretch, 3));
+            assert_eq!(arrange(kind, &graph, Style::default(), &[], 3), place(kind, &graph, Fit::Stretch, 3));
         }
         // 2ノードや、すべてが同じ距離のグラフでも計算できる
         for graph in [vec![vec![1], vec![0]], vec![vec![1, 2], vec![0, 2], vec![0, 1]]] {
-            let points = arrange(LayoutType::Kkce, &graph, Style { stable: true, ..Style::default() }, 1);
+            let points = arrange(LayoutType::Kkce, &graph, Style { stable: true, ..Style::default() }, &[], 1);
             assert!(points.iter().flatten().all(|v| v.is_finite()));
+        }
+    }
+
+    #[test]
+    fn 前の図があると同じ文書が近い位置に残る() {
+        // 6ノードの輪を5つ、輪につないだグラフから、最後の輪の一部を取り除く
+        let build = |n: usize| {
+            let mut graph: Graph = vec![Vec::new(); n];
+            let mut link = |a: usize, b: usize| {
+                if a < n && b < n && !graph[a].contains(&b) {
+                    graph[a].push(b);
+                    graph[b].push(a);
+                }
+            };
+            for c in 0..5 {
+                for i in 0..6 {
+                    link(c * 6 + i, c * 6 + (i + 1) % 6);
+                }
+                link(c * 6, ((c + 1) % 5) * 6);
+            }
+            graph
+        };
+        let (large, small) = (build(30), build(27));
+        for kind in [LayoutType::Kk, LayoutType::Kkce, LayoutType::Mds] {
+            for fit in [Fit::Stretch, Fit::KeepAspect] {
+                let style = Style { fit, stable: true, remove_overlaps: false };
+                // 向きが違う前の図にも合わせられるように、上下を反転しておく
+                let mut old = arrange(kind, &small, style, &[], 1);
+                flip(&mut old, 1, HEIGHT);
+                let moved = |points: &[Point]| {
+                    points.iter().zip(&old).map(|(a, b)| difference(*a, *b).1.sqrt()).sum::<f64>() / old.len() as f64
+                };
+                let previous: Vec<_> = (0..30).map(|i| old.get(i).copied()).collect();
+                let points = arrange(kind, &large, style, &previous, 1);
+                assert!(points.iter().all(|p| (0.0..=WIDTH).contains(&p[0]) && (0.0..=HEIGHT).contains(&p[1])));
+                let scratch = arrange(kind, &large, style, &[], 1);
+                assert!(moved(&points) < moved(&scratch), "{kind:?} {fit:?}: {} {}", moved(&points), moved(&scratch));
+                assert_eq!(points, arrange(kind, &large, style, &previous, 1));
+                // 安定させる設定でなければ、前の図は使わない
+                let plain = Style { stable: false, ..style };
+                assert_eq!(arrange(kind, &large, plain, &previous, 1), arrange(kind, &large, plain, &[], 1));
+                // すべて同じ位置など、計算できない前の図では、最初から計算する
+                let broken = vec![Some([5.0, 5.0]); 30];
+                assert!(arrange(kind, &large, style, &broken, 1).iter().flatten().all(|v| v.is_finite()));
+            }
         }
     }
 

@@ -3,7 +3,7 @@
 //! 論文の方法はTF-IDFのコサイン類似度。BM25と、BM25に意味の近さを加えた計算は論文にない追加の方法で、
 //! どちらも類似度を単語ごとの貢献の合計に分けられるため、説明語とグラフの作り方は論文と同じにできる。
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -24,8 +24,14 @@ const K3: f64 = 1.2;
 /// 0.15〜0.85を試し、短い文章でも長い文章でもBM25とほぼ同じか良くなる値にした
 const SEMANTIC_WEIGHT: f64 = 0.3;
 /// `Options::distinct_keywords`で、検索結果に共通する単語の点数を下げる強さ。
-/// 0なら論文の選び方と同じで、大きいほど偏りが減る。0.5なら、説明語と根拠の文の一致をほぼ保てた
+/// 大きいほど偏りが減る。0.5なら、説明語と根拠の文の一致をほぼ保てた
 const DISTINCT_POWER: f64 = 0.5;
+/// 同じ設定で、まとめて選ぶ単語の数。画面で色を付ける分類の数に合わせる
+const COLORS: usize = 7;
+/// 同じ設定で、割り当てを見直す回数の上限
+const ASSIGN_ROUNDS: usize = 30;
+/// 同じ設定で、選んだ単語を説明語にするために必要な、最大の単語の貢献度に対する割合
+const MIN_SHARE: f64 = 0.5;
 
 /// 順位の計算方法。論文の方法は`TFIDF`。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
@@ -59,8 +65,10 @@ pub struct Options<'a> {
     pub weights: HashMap<String, f64>,
     /// 結果に含めない文書(0始まり)
     pub exclude: Option<usize>,
-    /// 検索結果の多くに共通する単語を、説明語に選ばれにくくする(論文にない追加の処理)
+    /// 色の偏りが減るように、図全体の説明語をまとめて選ぶ(論文にない追加の処理)
     pub distinct_keywords: bool,
+    /// 線を結ぶときに、類似貢献度に加えて、クエリ文書によらない通常の類似度も使う(論文にない追加の処理)
+    pub blend_similarity: bool,
     /// `Hybrid`で使う、全文書の意味のベクトル
     pub semantic: Option<Semantic<'a>>,
 }
@@ -101,6 +109,32 @@ pub struct SearchResult {
     pub query_words: Vec<(String, f64)>,
     /// 単語IDの上限
     pub vocabulary: usize,
+    /// `Options::blend_similarity`で使う、検索結果の順に並ぶTF-IDFベクトル(ノルム1)
+    pub ordinary: Option<Vec<Vector>>,
+}
+
+impl SearchResult {
+    fn new(hits: Vec<Hit>, query_words: Vec<(String, f64)>, vocabulary: usize) -> Self {
+        Self { hits, query_words, vocabulary, ordinary: None }
+    }
+
+    /// どの文書を線で結ぶかを決めるベクトル(ノルム1)と、単語IDの上限。
+    ///
+    /// 論文の方法では類似貢献度。`ordinary`があれば、単語IDをずらしてつなげる。
+    /// このベクトルのコサイン類似度は、類似貢献度と通常の類似度の平均になる。
+    pub fn links(&self) -> (Vec<Vector>, usize) {
+        let contributions = self.hits.iter().map(|hit| &hit.contribution);
+        let Some(ordinary) = &self.ordinary else {
+            return (contributions.cloned().collect(), self.vocabulary);
+        };
+        let offset = self.vocabulary as u32;
+        let half = 0.5f64.sqrt();
+        let join = |(contribution, ordinary): (&Vector, &Vector)| {
+            let ordinary = ordinary.iter().map(|&(term, value)| (term + offset, value));
+            contribution.iter().copied().chain(ordinary).map(|(term, value)| (term, value * half)).collect()
+        };
+        (contributions.zip(ordinary).map(join).collect(), 2 * self.vocabulary)
+    }
 }
 
 /// 検索結果の全体で、類似貢献度が少数の単語に集まる程度。
@@ -197,6 +231,23 @@ impl Index {
     /// クエリ文書も1文書として数えてIDFを計算する。索引は書き換えないため、同時に呼び出せる。
     /// 特徴となる単語がクエリになければ、結果は0件になる。
     pub fn search_with(&self, query: &str, limit: usize, options: &Options) -> SearchResult {
+        let mut result = self.rank(query, limit, options);
+        if options.blend_similarity {
+            let (query, _) = self.count_query(query);
+            let mut idf = self.idf_with_query(&query, result.vocabulary);
+            // 利用者が使わないことにした単語は、文書同士の比較にも使わない
+            for (word, _) in options.weights.iter().filter(|(_, &weight)| weight == 0.0) {
+                if let Some(&term) = self.ids.get(word.as_str()) {
+                    idf[term as usize] = 0.0;
+                }
+            }
+            let counts = |hit: &Hit| hit.document.map_or(&query, |document| &self.counts[document]);
+            result.ordinary = Some(result.hits.iter().map(|hit| weigh(counts(hit), &idf)).collect());
+        }
+        result
+    }
+
+    fn rank(&self, query: &str, limit: usize, options: &Options) -> SearchResult {
         let (query, extra) = self.count_query(query);
         let vocabulary = self.words.len() + extra.len();
         let word = |term: u32| match self.words.get(term as usize) {
@@ -255,7 +306,7 @@ impl Index {
                 .collect();
             Scored { document: document.checked_sub(1), similarity, total: similarity, raw }
         });
-        SearchResult { hits: hits(contributions, options.distinct_keywords, &word), query_words, vocabulary }
+        SearchResult::new(hits(contributions, options.distinct_keywords, &word), query_words, vocabulary)
     }
 
     /// クエリ文書の単語の出現回数と、検索対象にない単語。
@@ -351,7 +402,7 @@ impl Index {
         let weights: Vector = base.iter().map(|&(term, weight)| (term, weight * scale(term))).collect();
         let total: f64 = weights.iter().map(|(_, weight)| weight).sum();
         if total <= 0.0 {
-            return SearchResult { hits: Vec::new(), query_words, vocabulary };
+            return SearchResult::new(Vec::new(), query_words, vocabulary);
         }
         let semantic = match (options.ranking, &options.semantic) {
             (Ranking::Hybrid, Some(semantic)) => {
@@ -413,7 +464,7 @@ impl Index {
             let raw: Vector = weights.iter().zip(&values).map(|(&(term, _), &value)| (term, value)).collect();
             Scored { document, similarity, total: values.iter().sum(), raw }
         });
-        SearchResult { hits: hits(contributions, options.distinct_keywords, word), query_words, vocabulary }
+        SearchResult::new(hits(contributions, options.distinct_keywords, word), query_words, vocabulary)
     }
 }
 
@@ -430,23 +481,13 @@ struct Scored {
 /// 類似貢献度から、説明語とグラフに使うベクトルを求める。
 fn hits<'a>(scored: impl Iterator<Item = Scored>, distinct: bool, word: &dyn Fn(u32) -> &'a str) -> Vec<Hit> {
     let scored: Vec<Scored> = scored.collect();
-    // 説明語の候補になる単語が、検索結果の何件に共通するか(クエリ文書は数えない)
-    let mut common: HashMap<u32, f64> = HashMap::new();
-    if distinct {
-        let found = scored.iter().filter(|s| s.document.is_some());
-        for &(term, _) in found.flat_map(|s| &s.raw).filter(|&&(_, value)| value > 0.0) {
-            *common.entry(term).or_default() += 1.0;
-        }
-    }
-    let size = scored.len() as f64;
+    let chosen = if distinct { distinct_keywords(&scored, word) } else { vec![None; scored.len()] };
     let mut groups: HashMap<u32, usize> = HashMap::new();
     scored
         .into_iter()
-        .map(|Scored { document, similarity, total, raw }| {
-            let keyword = keyword(&raw, word, |term| match common.get(&term) {
-                Some(count) if document.is_some() => (size / count).ln().powf(DISTINCT_POWER),
-                _ => 1.0,
-            });
+        .zip(chosen)
+        .map(|(Scored { document, similarity, total, raw }, chosen)| {
+            let keyword = chosen.unwrap_or_else(|| keyword(&raw, word));
             let next = groups.len() + 1;
             let group = *groups.entry(keyword).or_insert(next);
             // 安定ソートなので、論文の選び方では、同点でも先頭は説明語と一致する(記号が最大の場合を除く)
@@ -467,20 +508,112 @@ fn hits<'a>(scored: impl Iterator<Item = Scored>, distinct: bool, word: &dyn Fn(
         .collect()
 }
 
-/// 類似貢献度に`scale`の倍率を掛けた値が、最大の単語。
-///
-/// 読点や全角空白のように、文字も数字も含まない単語は理由の説明にならないため、ほかに候補がない場合だけ選ぶ。
-fn keyword<'a>(raw: &Vector, word: &dyn Fn(u32) -> &'a str, scale: impl Fn(u32) -> f64) -> u32 {
+/// 文字か数字を含む単語かどうか。読点や全角空白のような単語は、似ている理由の説明にならない。
+fn is_readable(word: &str) -> bool {
+    word.chars().any(char::is_alphanumeric)
+}
+
+/// 類似貢献度が最大の単語。記号だけの単語は、ほかに候補がない場合だけ選ぶ。
+fn keyword<'a>(raw: &Vector, word: &dyn Fn(u32) -> &'a str) -> u32 {
     let mut best = (0, 0.0);
     let mut symbol = (0, 0.0);
     for &(term, value) in raw {
-        let value = value * scale(term);
-        let best = if word(term).chars().any(char::is_alphanumeric) { &mut best } else { &mut symbol };
+        let best = if is_readable(word(term)) { &mut best } else { &mut symbol };
         if value > best.1 {
             *best = (term, value);
         }
     }
     if best.1 > 0.0 { best.0 } else { symbol.0 }
+}
+
+/// 色を付ける単語を先にまとめて選び、各文書をその中の合う単語に割り当てる(論文にない追加の方法)。
+///
+/// 検索結果の多くに共通する単語の点数を下げたうえで、各文書の点数の最大値の合計が大きくなる単語を
+/// 1つずつ加える。割り当てでは、すでに多くの文書が付いている単語を選びにくくする。
+/// `None`は、クエリ文書と、記号しか共通しない文書。論文の方法で説明語を選ぶ。
+fn distinct_keywords<'a>(scored: &[Scored], word: &dyn Fn(u32) -> &'a str) -> Vec<Option<u32>> {
+    let words = |s: &Scored| -> Vector {
+        let words = s.raw.iter().copied().filter(|&(term, value)| value > 0.0 && is_readable(word(term)));
+        if s.document.is_some() { words.collect() } else { Vec::new() }
+    };
+    let contributions: Vec<Vector> = scored.iter().map(words).collect();
+    let mut common: HashMap<u32, f64> = HashMap::new();
+    for &(term, _) in contributions.iter().flatten() {
+        *common.entry(term).or_default() += 1.0;
+    }
+    let size = scored.len() as f64;
+    let largest = |values: &Vector| values.iter().map(|&(_, value)| value).fold(0.0, f64::max);
+    // 文書ごとに、最大を1にした点数
+    let scores: Vec<Vector> = contributions
+        .iter()
+        .map(|values| {
+            let lower = |&(term, value): &(u32, f64)| (term, value * (size / common[&term]).ln().powf(DISTINCT_POWER));
+            let mut scores: Vector = values.iter().map(lower).collect();
+            let max = largest(&scores);
+            scores.iter_mut().for_each(|(_, score)| *score /= max);
+            scores
+        })
+        .collect();
+
+    // 同点のときに結果が変わらないよう、単語IDの順に調べる
+    let mut documents: BTreeMap<u32, Vector> = BTreeMap::new();
+    for (i, scores) in scores.iter().enumerate() {
+        for &(term, score) in scores {
+            documents.entry(term).or_default().push((i as u32, score));
+        }
+    }
+    let mut covered = vec![0.0; scored.len()];
+    let mut selected: Vec<u32> = Vec::new();
+    while selected.len() < COLORS {
+        let mut best = (0, 0.0);
+        for (&term, scores) in &documents {
+            let gain = scores.iter().map(|&(i, score)| (score - covered[i as usize]).max(0.0)).sum();
+            if gain > best.1 {
+                best = (term, gain);
+            }
+        }
+        if best.1 <= 0.0 {
+            break;
+        }
+        for &(i, score) in &documents[&best.0] {
+            covered[i as usize] = score.max(covered[i as usize]);
+        }
+        selected.push(best.0);
+    }
+
+    let mut load: HashMap<u32, f64> = HashMap::new();
+    let mut assigned: Vec<Option<u32>> = vec![None; scored.len()];
+    for _ in 0..ASSIGN_ROUNDS {
+        let mut changed = false;
+        for (scores, assigned) in scores.iter().zip(&mut assigned) {
+            if let Some(term) = assigned {
+                *load.entry(*term).or_default() -= 1.0;
+            }
+            let mut best = (None, f64::NEG_INFINITY);
+            for &(term, score) in scores.iter().filter(|(term, _)| selected.contains(term)) {
+                let score = score - load.get(&term).copied().unwrap_or(0.0) / size;
+                if score > best.1 {
+                    best = (Some(term), score);
+                }
+            }
+            changed |= *assigned != best.0;
+            *assigned = best.0;
+            if let Some(term) = assigned {
+                *load.entry(*term).or_default() += 1.0;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    let is_reason = |values: &Vector, keyword: u32| {
+        let value = values.iter().find(|&&(term, _)| term == keyword).map_or(0.0, |&(_, value)| value);
+        value >= MIN_SHARE * largest(values)
+    };
+    // 選んだ単語が合わない文書は、点数が最大の単語にする。論文の方法に戻すと、共通する単語に再び集まる
+    let own = |scores: &Vector| scores.iter().find(|(_, score)| *score >= 1.0).map(|&(term, _)| term);
+    let documents = assigned.into_iter().zip(contributions.iter().zip(&scores));
+    documents.map(|(k, (values, scores))| k.filter(|&k| is_reason(values, k)).or_else(|| own(scores))).collect()
 }
 
 /// 値が0より大きい単語を、大きい順に最大`limit`語と、`total`に占める割合で返す。
@@ -676,6 +809,59 @@ mod tests {
         for (a, b) in paper.iter().zip(&distinct) {
             assert_eq!((a.document, a.similarity, &a.top_words), (b.document, b.similarity, &b.top_words));
             assert_eq!(a.contribution, b.contribution);
+        }
+    }
+
+    #[test]
+    fn 偏りを減らすときは文書の多い単語に集まりにくく関係の薄い単語は選ばない() {
+        let scored = |document, raw: &[(u32, f64)]| {
+            let total = raw.iter().map(|(_, value)| value).sum();
+            Scored { document, similarity: total, total, raw: raw.to_vec() }
+        };
+        let names = ["旅行", "京都", "大阪", "，", "温泉"];
+        let word = |term: u32| names[term as usize];
+        // 半分は京都、半分は大阪の話で、「旅行」がすべてに共通する。「，」の貢献度は最も大きい
+        let mut documents = vec![scored(None, &[(0, 1.0), (1, 1.0), (2, 1.0), (3, 2.0)])];
+        documents.extend((0..20).map(|d| scored(Some(d), &[(0, 1.0), (1 + d as u32 % 2, 0.8), (3, 2.0)])));
+        // 選んだ単語の貢献度が最大の単語の半分に満たない文書は、その文書で点数が最大の単語にする
+        documents.push(scored(Some(20), &[(1, 0.3), (4, 1.0)]));
+        let keywords = |distinct| -> Vec<String> {
+            let copy = documents.iter().map(|s| scored(s.document, &s.raw));
+            hits(copy, distinct, &word).into_iter().map(|hit| hit.keyword).collect()
+        };
+        assert!(keywords(false)[..21].iter().all(|k| k == "旅行"));
+        let distinct = keywords(true);
+        assert_eq!((distinct[0].as_str(), distinct[21].as_str()), ("旅行", "温泉"));
+        assert_eq!(distinct[1..21].iter().filter(|k| *k == "京都").count(), 10);
+        assert_eq!(distinct[1..21].iter().filter(|k| *k == "大阪").count(), 10);
+        assert_eq!(distinct, keywords(true), "何度計算しても同じ結果になる");
+    }
+
+    #[test]
+    fn 混ぜた類似度は類似貢献度と通常の類似度の平均になる() {
+        let index = Index::new(["犬 公園 散歩", "犬 海 散歩", "猫 公園 魚", "車", "鳥 空"]);
+        for ranking in [Ranking::Tfidf, Ranking::Bm25] {
+            let options = Options { ranking, blend_similarity: true, ..Options::default() };
+            let result = index.search_with("犬 公園", 10, &options);
+            let paper = index.search_with("犬 公園", 10, &with(ranking, &[], None));
+            assert_eq!(paper.links().1, paper.vocabulary);
+            let (links, vocabulary) = result.links();
+            assert!(links.iter().flatten().all(|&(term, _)| (term as usize) < vocabulary));
+            let ordinary = result.ordinary.as_ref().unwrap();
+            for i in 0..links.len() {
+                assert_eq!(paper.links().0[i], result.hits[i].contribution);
+                assert!((cosine(&links[i], &links[i]) - 1.0).abs() < 1e-9);
+                for j in 0..i {
+                    let contribution = cosine(&result.hits[i].contribution, &result.hits[j].contribution);
+                    let mean = (contribution + cosine(&ordinary[i], &ordinary[j])) / 2.0;
+                    assert!((cosine(&links[i], &links[j]) - mean).abs() < 1e-12);
+                }
+            }
+            // 除いた単語は、文書同士の比較にも使わない
+            let excluded = Options { blend_similarity: true, ..with(ranking, &[("犬", 0.0)], None) };
+            let dog = index.ids["犬"];
+            let ordinary = index.search_with("犬 公園", 10, &excluded).ordinary.unwrap();
+            assert!(ordinary.iter().flatten().all(|&(term, value)| term != dog || value == 0.0));
         }
     }
 

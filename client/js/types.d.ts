@@ -75,10 +75,14 @@ export interface NetworkOption {
     keepAspect: boolean;
     stableLayout: boolean;
     distinctKeywords: boolean;
+    blendSimilarity: boolean;
     ranking: string;
     weights: Record<string, number>;
     excludeDocument: number | null;
 }
+
+/** 前の図での文書の位置。document はデータ内の順番(1始まり)で、検索対象にないクエリ文書は0 */
+export interface PreviousNode { document: number; x: number; y: number }
 
 /** サーバーに送る内容 */
 export interface GraphRequest {
@@ -92,6 +96,8 @@ export interface GraphRequest {
     keepAspect?: boolean;
     stableLayout?: boolean;
     distinctKeywords?: boolean;
+    blendSimilarity?: boolean;
+    previous?: PreviousNode[];
     collection?: string;
     ranking?: string;
     weights?: Record<string, number>;

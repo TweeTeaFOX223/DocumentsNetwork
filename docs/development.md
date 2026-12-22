@@ -70,7 +70,9 @@ client からサーバーへ送るリクエストと、返却されるレスポ�
 | `removeOverlaps` | boolean | 任意 | 配置後にノードの重なりを取り除く（論文外）。省略時は `false` |
 | `keepAspect` | boolean | 任意 | 配置の縦横比を保って描画領域に収める（論文外）。省略時は `false` |
 | `stableLayout` | boolean | 任意 | 似た条件の図が似た形になるようにする（論文外）。省略時は `false` |
-| `distinctKeywords` | boolean | 任意 | 検索結果の多くに共通する単語を、説明語に選ばれにくくする（論文外）。省略時は `false` |
+| `previous`    | array | 任意 | 前の図での文書の位置（`{document, x, y}` の配列、1000件まで）。`document` はデータ内の順番（1から始まる）で、検索対象にないクエリ文書は `0`。`stableLayout` が `true` のときだけ使い、同じ文書が近い位置に残るように配置する |
+| `distinctKeywords` | boolean | 任意 | 1つの説明語に偏らないように、図全体の説明語をまとめて選ぶ（論文外）。省略時は `false` |
+| `blendSimilarity` | boolean | 任意 | 線を結ぶときに、通常の類似度も使う（論文外）。省略時は `false` |
 | `ranking`     | string | 任意 | 検索方法（`TFIDF` / `BM25` / `HYBRID`）。省略時は `TFIDF` |
 | `weights`     | object | 任意 | 単語の重みの倍率（0〜10、100語まで）。省略時はすべて1 |
 | `excludeDocument` | number | 任意 | 検索結果から除く文書の、データ内の順番（1から始まる。ノードの `id` − 1） |

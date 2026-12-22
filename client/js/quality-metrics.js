@@ -196,6 +196,7 @@ export function getQualitySeriesFromLogs(requestLogs)
                 ...(log.request?.keepAspect ? ["縦横比維持"] : []),
                 ...(log.request?.stableLayout ? ["形を安定"] : []),
                 ...(log.request?.distinctKeywords ? ["色の偏り減"] : []),
+                ...(log.request?.blendSimilarity ? ["通常の類似度も使用"] : []),
                 ...(log.request?.ranking ? [log.request.ranking] : []),
                 ...(log.request?.weights ? ["重み変更"] : [])
             ].join(" / ");

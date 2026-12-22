@@ -54,8 +54,9 @@ export function validateUploadDocument(uploadDocument, requestPayload)
     };
 }
 
-/* サーバーに送る内容を作る関数。論文の方法から変えていない条件は送らない */
-export function createRequestPayload(uploadDocument, option)
+/* サーバーに送る内容を作る関数。論文の方法から変えていない条件は送らない。
+   previousは前の図での文書の位置で、「図の形を安定させる」ときだけ使う */
+export function createRequestPayload(uploadDocument, option, previous = [])
 {
     const payload = {
         name: uploadDocument.name,
@@ -70,7 +71,9 @@ export function createRequestPayload(uploadDocument, option)
     if (currentCollection) payload.collection = currentCollection;
     if (option.keepAspect) payload.keepAspect = true;
     if (option.stableLayout) payload.stableLayout = true;
+    if (option.stableLayout && previous.length > 0) payload.previous = previous;
     if (option.distinctKeywords) payload.distinctKeywords = true;
+    if (option.blendSimilarity) payload.blendSimilarity = true;
     if (option.ranking !== "TFIDF") payload.ranking = option.ranking;
     if (Object.keys(option.weights).length > 0) payload.weights = option.weights;
     if (option.excludeDocument) payload.excludeDocument = option.excludeDocument;
@@ -92,10 +95,10 @@ export async function getWakachiSentence(sentence)
 }
 
 /* ネットワーク図の生成関数 */
-export async function generateNetWork(uploadDocument, optionOverride = null)
+export async function generateNetWork(uploadDocument, optionOverride = null, previous = [])
 {
     const option = optionOverride || store.networkOption;
-    const requestPayload = createRequestPayload(uploadDocument, option);
+    const requestPayload = createRequestPayload(uploadDocument, option, previous);
     const logRecord = createLogRecord(requestPayload);
     let responseReceived = false;
 

@@ -20,6 +20,7 @@ export function getNetworkOption(query)
         keepAspect: find("#keep-aspect", HTMLInputElement).checked,
         stableLayout: find("#stable-layout", HTMLInputElement).checked,
         distinctKeywords: find("#distinct-keywords", HTMLInputElement).checked,
+        blendSimilarity: find("#blend-similarity", HTMLInputElement).checked,
         ranking: find("#ranking", HTMLSelectElement).value,
         weights: Object.fromEntries(store.wordWeights),
         // 検索対象の文書をクエリ文書にしたときは、その文書自身を結果から除く
@@ -52,6 +53,7 @@ export function saveConditionsToUrl(query, option, isRestoring)
     if (option.keepAspect) params.set("aspect", "keep");
     if (option.stableLayout) params.set("shape", "stable");
     if (option.distinctKeywords) params.set("keyword", "distinct");
+    if (option.blendSimilarity) params.set("link", "blend");
     if (option.ranking !== "TFIDF") params.set("ranking", option.ranking);
     Object.entries(option.weights).forEach(([word, weight]) => {
         params.append(weight === 0 ? "exclude" : "boost", word);
@@ -93,6 +95,7 @@ export async function restoreConditionsFromUrl()
         find("#keep-aspect", HTMLInputElement).checked = params.get("aspect") === "keep";
         find("#stable-layout", HTMLInputElement).checked = params.get("shape") === "stable";
         find("#distinct-keywords", HTMLInputElement).checked = params.get("keyword") === "distinct";
+        find("#blend-similarity", HTMLInputElement).checked = params.get("link") === "blend";
         const ranking = params.get("ranking");
         find("#ranking", HTMLSelectElement).value = Object.hasOwn(rankingLabelMap, ranking) ? ranking : "TFIDF";
     }

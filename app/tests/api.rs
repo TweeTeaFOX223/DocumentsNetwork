@@ -3,7 +3,7 @@
 mod common;
 
 use common::app;
-use documents_network::server::{GraphRequest, GraphResponse};
+use documents_network::server::{GraphRequest, PreviousNode, GraphResponse};
 
 fn request(text: &str) -> GraphRequest {
     GraphRequest {
@@ -17,7 +17,9 @@ fn request(text: &str) -> GraphRequest {
         remove_overlaps: false,
         keep_aspect: false,
         stable_layout: false,
+        previous: Vec::new(),
         distinct_keywords: false,
+        blend_similarity: false,
         collection: None,
         ranking: None,
         weights: Default::default(),
@@ -182,4 +184,52 @@ fn 形を安定させると種を指定しなくても同じ図になる() {
     assert_eq!(positions(&first), positions(&second));
     let ids = |response: &GraphResponse| response.nodes.iter().map(|n| (n.id, n.keyword.clone())).collect::<Vec<_>>();
     assert_eq!(ids(&first), ids(&generate(false)), "順位と説明語は変えない");
+}
+
+#[test]
+fn 前の図の位置を送ると同じ文書が近い位置に残る() {
+    let app = app();
+    let find = |text: &str, exclude_document, previous: &[PreviousNode]| {
+        let previous = previous.to_vec();
+        app.generate(GraphRequest { stable_layout: true, exclude_document, previous, ..request(text) })
+    };
+    // 応答のidは、クエリ文書が1、検索対象の文書が「データ内の順番+1」
+    let before = find("犬が公園で走る", None, &[]).unwrap();
+    let previous: Vec<_> =
+        before.nodes.iter().map(|n| PreviousNode { document: n.id - 1, x: n.cx, y: documents_network::layout::HEIGHT - n.cy }).collect();
+    let moved = |response: &GraphResponse, query: usize| {
+        let distances: Vec<f64> = response
+            .nodes
+            .iter()
+            .filter_map(|n| {
+                let number = if n.id == 1 { query } else { n.id - 1 };
+                let old = previous.iter().find(|p| p.document == number)?;
+                Some((old.x - n.cx).hypot(old.y - n.cy))
+            })
+            .collect();
+        assert!(distances.len() >= 3);
+        distances.iter().sum::<f64>() / distances.len() as f64
+    };
+    let after = find("犬が公園で走る", None, &previous).unwrap();
+    assert!(moved(&after, 0) < moved(&before, 0));
+    assert_eq!(positions(&after), positions(&find("犬が公園で走る", None, &previous).unwrap()));
+
+    let wrong = |x| vec![PreviousNode { document: 1, x, y: 1.0 }];
+    for previous in [wrong(f64::NAN), wrong(-1.0), wrong(1e9), vec![wrong(1.0)[0].clone(); 1001]] {
+        assert!(find("犬が公園で走る", None, &previous).err().unwrap().0.contains("previous"));
+    }
+}
+
+#[test]
+fn 通常の類似度も使うと順位と説明語を変えずに線の類似度が変わる() {
+    let app = app();
+    let generate = |blend_similarity| {
+        app.generate(GraphRequest { blend_similarity, ..request("犬が公園で走る") }).unwrap()
+    };
+    let (paper, blended) = (generate(false), generate(true));
+    let hits = |r: &GraphResponse| r.nodes.iter().map(|n| (n.id, n.keyword.clone())).collect::<Vec<_>>();
+    assert_eq!(hits(&paper), hits(&blended));
+    let edges = |r: &GraphResponse| r.edges.iter().map(|e| (e.source_id, e.target_id, e.similarity)).collect::<Vec<_>>();
+    assert_ne!(edges(&paper), edges(&blended));
+    assert!(blended.edges.iter().all(|e| (0.0..=1.000001).contains(&e.similarity)));
 }

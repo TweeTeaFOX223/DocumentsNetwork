@@ -13,6 +13,28 @@ import { store } from "./store.js";
 // 表示中のグラフの文章と設定。グラフがないときはnull
 let shown = null;
 
+// 「図の形を安定させる」で最後に生成した図。最初から計算した場合はpreviousが空になる
+/** @type {{ key: string, previous: import("./types.js").PreviousNode[], positions: import("./types.js").PreviousNode[] } | null} */
+let stableGraph = null;
+
+/* 前の図での文書の位置を返す関数。同じ条件で生成し直すときは、同じ図になるように前回と同じ位置を使う */
+function getPreviousPositions(key)
+{
+    if (!stableGraph) return [];
+    return stableGraph.key === key ? stableGraph.previous : stableGraph.positions;
+}
+
+/* 応答の座標を、文書の番号と位置の組にする関数 */
+function toPositions(nodes, option)
+{
+    return nodes.map(({ id, cx, cy }, index) => ({
+        // 応答のidは、クエリ文書が1、検索対象の文書が「データ内の順番+1」
+        document: index === 0 ? option.excludeDocument ?? 0 : id - 1,
+        x: cx,
+        y: cy
+    }));
+}
+
 export function setGenerating(generating)
 {
     store.isGenerating = generating;
@@ -39,6 +61,7 @@ function showGenerationFailure(message)
 {
     const text = `グラフを生成できませんでした。${message || "ログを確認してください。"}`;
     clearGraph();
+    stableGraph = null;
     const box = createTextElement("p", "graph-failure", text);
     document.querySelector(boxNetworkId).append(box);
     fitGraphHeight();
@@ -56,6 +79,7 @@ export function updateFormState()
         option.graph,
         `${option.search}件`,
         ...(option.ranking === "TFIDF" ? [] : [rankingLabelMap[option.ranking]]),
+        ...(option.blendSimilarity ? ["通常の類似度も使う"] : []),
         ...(option.distinctKeywords ? ["色の偏りを減らす"] : []),
         ...(option.stableLayout ? ["図の形を安定させる"] : []),
         ...(option.keepAspect ? ["縦横比を保つ"] : []),
@@ -119,7 +143,9 @@ export async function handleFormSubmit(event)
             normalText : query.text,
             wakachiText: await getWakachiSentence(query.text)
         };
-        const requestPayload = createRequestPayload(uploadDocument, store.networkOption);
+        const key = JSON.stringify([query.text, describeOption(store.networkOption)]);
+        const previous = getPreviousPositions(key);
+        const requestPayload = createRequestPayload(uploadDocument, store.networkOption, previous);
         const validationResult = validateUploadDocument(uploadDocument, requestPayload);
         if (!validationResult.valid) {
             setGenerationStatus(`入力データが上限を超えています。${validationResult.errors.join("、")}`, true);
@@ -127,13 +153,16 @@ export async function handleFormSubmit(event)
         }
 
         // バックエンド側からのレスポンスを取得して DOM を更新
-        const result = await generateNetWork(uploadDocument);
+        const result = await generateNetWork(uploadDocument, null, previous);
         if (!result.success) {
             showGenerationFailure(result.message);
             return;
         }
 
         shown = { text: query.text, option: describeOption(store.networkOption) };
+        stableGraph = store.networkOption.stableLayout
+            ? { key, previous, positions: toPositions(result.responseJson.nodes, store.networkOption) }
+            : null;
         const generationMs = performance.now() - generationStart;
         const generationSec = (generationMs / 1000).toFixed(2);
         const visualLabel = visualLabelMap[store.networkOption.visual] || store.networkOption.visual;
@@ -144,9 +173,10 @@ export async function handleFormSubmit(event)
         const aspectLabel = store.networkOption.keepAspect ? "・「縦横比を保つ」" : "";
         const stableLabel = store.networkOption.stableLayout ? "・「図の形を安定させる」" : "";
         const distinctLabel = store.networkOption.distinctKeywords ? "・「色の偏りを減らす」" : "";
+        const blendLabel = store.networkOption.blendSimilarity ? "・「通常の類似度も使う」" : "";
         const rankingLabel = store.networkOption.ranking === "TFIDF" ? "" : `・「${rankingLabelMap[store.networkOption.ranking]}」`;
         const weightLabel = store.wordWeights.size > 0 ? `・「${store.wordWeights.size}語の重みを変更」` : "";
-        setGenerationStatus(`「${query.name}」・「${visualLabel}」・「${graphLabel}」・「${store.networkOption.search}件」${overlapLabel}${aspectLabel}${stableLabel}${distinctLabel}${rankingLabel}${weightLabel}のグラフを「${generationSec}秒」で生成済み` +
+        setGenerationStatus(`「${query.name}」・「${visualLabel}」・「${graphLabel}」・「${store.networkOption.search}件」${overlapLabel}${aspectLabel}${stableLabel}${distinctLabel}${blendLabel}${rankingLabel}${weightLabel}のグラフを「${generationSec}秒」で生成済み` +
             (isTextInUrl ? "" : `（文章が${maxUrlTextLength.toLocaleString("ja-JP")}文字を超えるため、URLに残したのは設定だけです）`));
         updateLogGeneration(result.logRecord, {
             fileName: query.name,
@@ -157,6 +187,7 @@ export async function handleFormSubmit(event)
             keepAspect: store.networkOption.keepAspect,
             stableLayout: store.networkOption.stableLayout,
             distinctKeywords: store.networkOption.distinctKeywords,
+            blendSimilarity: store.networkOption.blendSimilarity,
             ranking: store.networkOption.ranking,
             elapsedMs: Math.round(generationMs),
             elapsedSeconds: Number(generationSec)

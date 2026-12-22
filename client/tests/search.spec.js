@@ -89,6 +89,61 @@ test("図の形を安定させると、生成し直しても同じ図になり�
     await expect(page.locator("#box-quality")).not.toContainText("図の形を安定させる処理を使っています");
 });
 
+test("図の形を安定させると、条件を変えても、前の図の位置を引き継ぐ", async ({ page }) => {
+    await openWithGraph(page);
+    await openOptions(page);
+    await page.check("#stable-layout");
+    expect(await generate(page)).not.toHaveProperty("previous");
+    const positions = () => page.locator("#box-network circle").evaluateAll((circles) =>
+        Object.fromEntries(circles.map((c) => [c.dataset.nodeId, [Number(c.getAttribute("cx")), Number(c.dataset.baseCy)]])));
+    const before = await positions();
+    await page.check('input[name="num-k"][value="150"]');
+    const request = await generate(page);
+    expect(request.previous).toHaveLength(100);
+    expect(request.previous[0]).toEqual({ document: 0, x: before[1][0], y: before[1][1] });
+    const after = await positions();
+
+    // 最初から計算した図より、同じ文書の移動が小さい
+    const scratch = await page.evaluate(async (body) => {
+        const response = await fetch("./api/graph", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        return Object.fromEntries((await response.json()).nodes.map(({ id, cx, cy }) => [id, [cx, cy]]));
+    }, { ...request, previous: [] });
+    const moved = (points) => Object.keys(before).reduce((sum, id) =>
+        sum + Math.hypot(points[id][0] - before[id][0], points[id][1] - before[id][1]), 0) / 100;
+    expect(moved(after)).toBeLessThan(moved(scratch));
+
+    // 同じ条件で生成し直すと、同じ図になる
+    expect((await generate(page)).previous).toEqual(request.previous);
+    expect(await positions()).toEqual(after);
+
+    // 検索結果の文書を次のクエリ文書にすると、その文書の位置も引き継ぐ
+    await page.locator("#doc-panel-results .neighbor-item").first().click();
+    const next = await generate(page, () => page.getByRole("button", { name: "この文書に似た文書を探す" }).first().click());
+    expect(next.previous.map(({ document }) => document)).toContain(next.excludeDocument);
+});
+
+test("通常の類似度も使うと、順位と説明語を変えずに線が変わり、URLから元に戻せる", async ({ page, context }) => {
+    await openWithGraph(page);
+    const edges = (target) => target.locator("#box-network line").evaluateAll((lines) => lines.length);
+    const results = await topResults(page, 99);
+    const before = await edges(page);
+    await openOptions(page);
+    await page.check("#blend-similarity");
+    expect(await generate(page)).toMatchObject({ blendSimilarity: true });
+    await expect(page.locator("#generation-status")).toContainText("「通常の類似度も使う」");
+    await expect(page.locator("#option-summary")).toContainText("通常の類似度も使う");
+    await expect(page.locator("#box-quality")).toContainText("通常の類似度も使って線を結んでいます");
+    await expect(page.locator(".graph-note")).toContainText("2つの文書の内容が近い");
+    expect(await topResults(page, 99)).toEqual(results);
+    expect(await edges(page)).not.toBe(before);
+
+    const other = await context.newPage();
+    await other.goto(page.url());
+    await waitForGraph(other);
+    await expect(other.locator("#blend-similarity")).toBeChecked();
+    await other.close();
+});
+
 test("色の偏りを減らすと、順位を変えずに、最も多い説明語の件数が減る", async ({ page, context }) => {
     await openWithGraph(page);
     const largest = (request) => page.evaluate(async (body) => {

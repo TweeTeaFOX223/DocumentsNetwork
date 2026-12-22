@@ -24,7 +24,7 @@ use crate::collection::{self, Collection, Refused, Saved, Summary};
 use crate::dataset::{self, Dataset};
 use crate::graph::GraphType;
 use crate::layout::{Fit, LayoutType, Style, HEIGHT, WIDTH};
-use crate::search::{cosine, Hit, Ranking, SearchResult};
+use crate::search::{Hit, Ranking, SearchResult};
 use crate::server::{App, Conditions, Contribution};
 use crate::validation::Report;
 
@@ -103,7 +103,7 @@ struct SearchRequest {
     #[serde(default)]
     #[schema(example = json!({"スマートフォン": 3, "発売": 0}))]
     weights: HashMap<String, f64>,
-    /// 検索結果の多くに共通する単語を、説明語に選ばれにくくするかどうか(論文にない追加の処理)。
+    /// 色の偏りが減るように、検索結果全体の説明語をまとめて選ぶかどうか(論文にない追加の処理)。
     /// 順位、類似度、貢献の割合、グラフの線は変わらない
     #[serde(default)]
     #[schema(default = false)]
@@ -158,11 +158,16 @@ struct GraphRequest {
     #[serde(default)]
     #[schema(example = json!({"スマートフォン": 3, "発売": 0}))]
     weights: HashMap<String, f64>,
-    /// 検索結果の多くに共通する単語を、説明語に選ばれにくくするかどうか(論文にない追加の処理)。
+    /// 色の偏りが減るように、検索結果全体の説明語をまとめて選ぶかどうか(論文にない追加の処理)。
     /// 順位、類似度、貢献の割合、グラフの線は変わらない
     #[serde(default)]
     #[schema(default = false)]
     distinct_keywords: bool,
+    /// 線を結ぶときに、類似貢献度だけでなく、クエリ文書によらない通常の類似度との平均を使うかどうか
+    /// (論文にない追加の処理)。順位と説明語は変わらない
+    #[serde(default)]
+    #[schema(default = false)]
+    blend_similarity: bool,
 }
 
 /// 登録するデータ(JSONの場合)。
@@ -512,6 +517,7 @@ async fn search(
             weights: request.weights,
             exclude: None,
             distinct_keywords: request.distinct_keywords,
+            blend_similarity: false,
         };
         let result = find(&app, &collection, &request.text, request.limit, conditions)?;
         let mut hits = result.hits.iter();
@@ -548,6 +554,7 @@ async fn graph(
             weights: request.weights,
             exclude: None,
             distinct_keywords: request.distinct_keywords,
+            blend_similarity: request.blend_similarity,
         };
         let result = find(&app, &collection, &request.text, request.limit, conditions)?;
         if result.hits.len() < 2 {
@@ -566,18 +573,18 @@ async fn graph(
                 stable: request.stable_layout,
                 remove_overlaps: request.remove_overlaps,
             },
+            &[],
             request.seed,
         );
         let mut nodes = result.hits.iter().zip(&placement.points);
         let (first, &[x, y]) = nodes.next().expect("2件以上あることを確認済み");
         let edges = placement
             .edges()
-            .map(|(i, k)| Edge {
+            .map(|(i, k, similarity)| Edge {
                 source: id(&result.hits[i]),
                 target: id(&result.hits[k]),
                 // 丸め誤差で1をわずかに超えることがある
-                similarity: cosine(&result.hits[i].contribution, &result.hits[k].contribution)
-                    .min(1.0),
+                similarity: similarity.min(1.0),
             })
             .collect();
         Ok(GraphResponse {

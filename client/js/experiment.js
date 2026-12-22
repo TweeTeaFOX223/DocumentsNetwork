@@ -75,13 +75,14 @@ export async function runAllCombinationsExperiment()
     }
 
     const base = getNetworkOption(query);
-    const { removeOverlaps, keepAspect, stableLayout, distinctKeywords, ranking } = base;
+    const { removeOverlaps, keepAspect, stableLayout, distinctKeywords, blendSimilarity, ranking } = base;
     const shouldStart = window.confirm(
         "これは実験用機能です。この作業には時間がかかります。" +
         (removeOverlaps ? "\n「配置後に重なりを除去」が選ばれているため、すべての組み合わせで重なりを取り除きます。" : "") +
         (keepAspect ? "\n「縦横比を保つ」が選ばれているため、すべての組み合わせで縦横比を保ちます。" : "") +
         (stableLayout ? "\n「図の形を安定させる」が選ばれているため、すべての組み合わせで使います。" : "") +
         (distinctKeywords ? "\n「色の偏りを減らす」が選ばれているため、すべての組み合わせで使います。" : "") +
+        (blendSimilarity ? "\n「通常の類似度も使う」が選ばれているため、すべての組み合わせで使います。" : "") +
         (ranking === "TFIDF" ? "" : `\n検索方法は、すべて「${rankingLabelMap[ranking]}」（論文外）を使います。`)
     );
     if (!shouldStart) return;
@@ -138,6 +139,7 @@ export async function runAllCombinationsExperiment()
                         keepAspect,
                         stableLayout,
                         distinctKeywords,
+                        blendSimilarity,
                         ranking,
                         elapsedMs: Math.round(comboMs),
                         elapsedSeconds: comboSec,
