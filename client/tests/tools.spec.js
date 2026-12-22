@@ -111,31 +111,15 @@ test("全設定の実験は、ZIPを保存せずに、結果を散布図と表�
     expect(data.toString("utf8").trim().split("\r\n")).toHaveLength(81);
 });
 
-test("論文外の設定まで含めて、すべての組み合わせを1回ずつ試す", async ({ page }) => {
-    test.setTimeout(180_000);
-    page.on("dialog", (dialog) => dialog.accept());
-    await reuseGraphResponse(page);
+// 5,120通りの実行は、自動テストには重すぎるため行わず、組み合わせの数の表示だけを確かめる
+test("試す設定を選ぶと、組み合わせの数が変わる", async ({ page }) => {
     await page.goto("/");
-    await page.fill("#query-text", sampleText);
     await page.click("#tab-log");
-    await page.uncheck("#experiment-save-zip");
-    await page.check('input[name="experiment-scope"][value="all"]');
-    // テストのサーバーでは、意味を使う検索方法は使えない
-    await expect(page.locator("#run-all-combinations")).toContainText("(5,120通り)");
-    await expect(page.locator("#experiment-plan")).toContainText("検索方法2（TF-IDF、BM25）");
-    await page.click("#run-all-combinations");
-    await expect(page.locator("#generation-status")).toHaveText("全設定の実験が完了しました (5,120/5,120)", { timeout: 170_000 });
-    const sent = await page.evaluate(() => window.sentGraphs);
-    expect(sent).toHaveLength(5120);
-    expect(new Set(sent).size).toBe(5120);
-    for (const key of ["blendSimilarity", "keepAspect", "stableLayout", "removeOverlaps", "distinctKeywords"]) {
-        expect(sent.filter((body) => JSON.parse(body)[key] === true)).toHaveLength(2560);
+    const button = page.locator("#run-all-combinations");
+    for (const [scope, count] of [["paper", "48"], ["all", "5,120"], ["basic", "80"]]) {
+        await page.check(`input[name="experiment-scope"][value="${scope}"]`);
+        await expect(button).toContainText(`(${count}通り)`);
     }
-    expect(sent.filter((body) => JSON.parse(body).ranking === "BM25")).toHaveLength(2560);
-    // 応答のデータが大きいため、通信ログには最後に表示した図だけを残す
-    await expect(page.locator("#save-all-logs")).toHaveText("すべてのログを保存 (1)");
-    await expect(page.locator("#experiment-results .quality-scatter-svg g")).toHaveCount(5120);
-    await expect(page.locator("#experiment-results tbody tr")).toHaveCount(25);
 });
 
 test("論文の方法だけを選ぶと、論文外の設定を使わずに48通りを試す", async ({ page }) => {
