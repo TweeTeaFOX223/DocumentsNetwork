@@ -3,7 +3,7 @@
 [READMEに戻る](../README.md)
 
 <p align="center">
-  <img alt="コーパス全体の地図。7,368件の文書をt-FDPで配置し、分類ごとに色分けして話題の名前を重ねた画面" src="../0_thesis/app_map.png">
+  <img alt="コーパス全体の地図。7,368件の文書をt-FDPで配置し、分類ごとに色分けして話題の名前を重ねた画面" src="../0_thesis/images/app_map.png">
 </p>
 
 検索対象の全文書を1枚の地図に配置する、おまけの機能です。`http://localhost:3000/map.html` を開くか、画面上部の「コーパス全体の地図（おまけ）」を押すと表示されます。

@@ -164,7 +164,7 @@
 ## 評価タブ
 
 <p align="center">
-  <img alt="可視化の品質の評価、参考指標、比較散布図の画面" src="../0_thesis/app_screen_quality.png">
+  <img alt="可視化の品質の評価、参考指標、比較散布図の画面" src="../0_thesis/images/app_screen_quality.png">
 </p>
 
 グラフの下の「評価」タブで、図の見やすさを数値で確認できます。
@@ -188,7 +188,7 @@
 ## ログ・実験タブ
 
 <p align="center">
-  <img alt="通信ログと、全設定の実験ボタンの画面" src="../0_thesis/app_screen_log.png">
+  <img alt="通信ログと、全設定の実験ボタンの画面" src="../0_thesis/images/app_screen_log.png">
 </p>
 
 ### 通信ログ
@@ -262,7 +262,7 @@
 - **CSVで保存**：文章と配置方法の組み合わせごとに、`cv`、`on`、ノード数、エッジ数、乱数の種、使った設定を保存します。
 
 <p align="center">
-  <img alt="無作為に選んだ8件の文書と4種類の配置方法による、cvとonの平均の表と散布図" src="../0_thesis/app_screen_scatter.png">
+  <img alt="無作為に選んだ8件の文書と4種類の配置方法による、cvとonの平均の表と散布図" src="../0_thesis/images/app_screen_scatter.png">
 </p>
 
 論文と条件をそろえるには、無作為に8件を選び、「詳しい設定」を最初の状態（`KNN`、100件、TF-IDF、「論文外」の設定なし）にします。「論文外」の設定を使っているときは、結果に注意書きを表示します。選ばれる文書が毎回違うため、数値は論文と完全には一致しません。
@@ -272,7 +272,7 @@
 検索結果の中で、単語ごとの割合を平均し、大きい順に足していくと、上位何語で合計の何割に達するかをグラフにします。少ない語数で高い割合に達するほど、似ている理由を少ない単語で説明できます。
 
 <p align="center">
-  <img alt="上位の単語が占める割合の折れ線グラフ。合計の半分に達するのは、研究の手法が7語、比較法が361語" src="../0_thesis/app_screen_concentration.png">
+  <img alt="上位の単語が占める割合の折れ線グラフ。合計の半分に達するのは、研究の手法が7語、比較法が361語" src="../0_thesis/images/app_screen_concentration.png">
 </p>
 
 - **研究の手法**：類似貢献度（入力した文章と似ている理由になった割合）を使います。

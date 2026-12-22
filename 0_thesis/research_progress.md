@@ -33,7 +33,7 @@ y_{n,d} = \frac{q_d x_{n,d}}{\sum_{d'} q_{d'} x_{n,d'}}
 ## 2. 論文と現在の差分
 
 <p align="center">
-  <img alt="検索、似方の数値化、線の結び方、配置、評価、対象の規模の6つの工程について、論文の時点の内容と、現在までに再検証・追加・不採用にした内容を並べた表" src="progress_fig1_diff.png">
+  <img alt="検索、似方の数値化、線の結び方、配置、評価、対象の規模の6つの工程について、論文の時点の内容と、現在までに再検証・追加・不採用にした内容を並べた表" src="images/progress_fig1_diff.png">
 </p>
 
 **図1　工程ごとの差分。** 既定の設定は論文の手法のままで、追加した手法は選んだときだけ動く。線の結び方には、元のプログラムにあったMST-hML法も残しているが、論文の比較には出てこないため図に含めていない。
@@ -57,7 +57,7 @@ y_{n,d} = \frac{q_d x_{n,d}}{\sum_{d'} q_{d'} x_{n,d'}}
 全7,368件を1件ずつクエリにし、類似貢献度の平均を大きい順に足した。語彙数は89,994で、論文の89,993とほぼ同じである。
 
 <p align="center">
-  <img width="800" alt="提案法と比較法の累積値の折れ線グラフ。検索件数100件で0.5に達するのは、提案法が7語、比較法が282語" src="progress_fig3_cumulative.png">
+  <img width="800" alt="提案法と比較法の累積値の折れ線グラフ。検索件数100件で0.5に達するのは、提案法が7語、比較法が282語" src="images/progress_fig3_cumulative.png">
 </p>
 
 **図2　貢献度の累積。** 検索件数hを変えても、提案法と比較法の差は保たれる。
@@ -73,7 +73,7 @@ y_{n,d} = \frac{q_d x_{n,d}}{\sum_{d'} q_{d'} x_{n,d'}}
 論文では定性的に述べられていた色分けの効果も、数値で確かめた。件数の多い順に7個の説明語で色を付けられる文書の割合は、平均で提案法83.3%、比較法24.3%だった。7,368件すべてのクエリで、提案法の方が高かった。
 
 <p align="center">
-  <img alt="同じ検索結果を提案法と比較法で図にした例。提案法はCM、クルマ、店などのまとまりに色が付き、比較法はほとんどの文書が別々の説明語になる" src="progress_fig2_methods.png">
+  <img alt="同じ検索結果を提案法と比較法で図にした例。提案法はCM、クルマ、店などのまとまりに色が付き、比較法はほとんどの文書が別々の説明語になる" src="images/progress_fig2_methods.png">
 </p>
 
 **図3　同じ検索結果の例（ゆるキャラが登場する車のCMの記事、100件、ばねモデル法）。** 検索結果99件に付いた説明語は、提案法が20種類、比較法が89種類である。
@@ -81,7 +81,7 @@ y_{n,d} = \frac{q_d x_{n,d}}{\sum_{d'} q_{d'} x_{n,d'}}
 ### 3.2 4種類の配置方法の比較
 
 <p align="center">
-  <img alt="スペクトラル法、多次元尺度法、クロスエントロピー法、ばねモデル法について、7,368件のcvとonを示した4つの散布図。ばねモデル法だけが左下に集まっている" src="progress_fig4_cv_on.png">
+  <img alt="スペクトラル法、多次元尺度法、クロスエントロピー法、ばねモデル法について、7,368件のcvとonを示した4つの散布図。ばねモデル法だけが左下に集まっている" src="images/progress_fig4_cv_on.png">
 </p>
 
 **図4　全7,368件の`cv`と`on`。** 黒い丸は中央値、縦軸は平方根目盛り。左下ほど良い。
@@ -108,7 +108,7 @@ y_{n,d} = \frac{q_d x_{n,d}}{\sum_{d'} q_{d'} x_{n,d'}}
 | `cv` | 0.82 | 0.11 | 0.04 |
 | `on` | 0.64 | −0.07 | 0.10 |
 
-近傍の保存率は、線で結ばれた文書が図の上でも近くにあるかを表す（1に近いほど良い）。4手法のうち、この値が最も良いのは95.4%のクエリでクロスエントロピー法で、ばねモデル法は3.6%だった。「ばねモデル法が最良」という論文の結論は`cv`と`on`についてのもので、別の指標では変わる。Mooneyほか[1]も、多数の配置指標の分布と相関を調べている。
+近傍の保存率は、線で結ばれた文書が図の上でも近くにあるかを表す（1に近いほど良い）。4手法のうち、この値が最も良いのは95.4%のクエリでクロスエントロピー法で、ばねモデル法は3.6%だった。「ばねモデル法が最良」という論文の結論は`cv`と`on`についてのもので、別の指標では変わる。Mooneyほか[[1]](#ref-1)も、多数の配置指標の分布と相関を調べている。
 
 ### 4.2 類似貢献度が向く目的と向かない目的
 
@@ -123,24 +123,24 @@ y_{n,d} = \frac{q_d x_{n,d}}{\sum_{d'} q_{d'} x_{n,d'}}
 
 3.1の集中についても、割り引いて考える必要がある。検索結果と無関係な記事をクエリに見立てて計算しても、上位10語の累積は0.385になった（同じ条件の提案法は0.574）。集中の一部は、計算に使う単語をクエリ文書の単語に限ることから生じている。
 
-クエリを考慮した文書間の類似度は、Tombrosほか[2]が2001年に提案しており、考え方自体は新しくない。論文の手法の特徴は、類似度を単語ごとの割合に分け、線の結び方、色、説明語に使う点にある。
+クエリを考慮した文書間の類似度は、Tombrosほか[[2]](#ref-2)が2001年に提案しており、考え方自体は新しくない。論文の手法の特徴は、類似度を単語ごとの割合に分け、線の結び方、色、説明語に使う点にある。
 
 ## 5. 進展３：手法を拡張した
 
 ### 5.1 配置方法
 
-4.1の結果から、ばねモデル法（KK）の`cv`と`on`、クロスエントロピー法（CE）の近傍の保存率を両立する配置を検討し、2つの方法を加えた。
+4.1の結果から、ばねモデル法（KK）[[3]](#ref-3)の`cv`と`on`、クロスエントロピー法（CE）[[4]](#ref-4)の近傍の保存率を両立する配置を検討し、2つの方法を加えた。
 
-**混合法（KKCE）。** ばねモデル法の配置から始め、次の値を小さくする。$g_{ij}$ はグラフ上の距離、$c$ はクロスエントロピー法の目的関数、$s$ は2つの方法の縮尺をそろえる倍率である。複数の基準を同時に最適化する考え方は、Ahmedほか[3]にならった。
+**混合法（KKCE）。** ばねモデル法の配置から始め、次の値を小さくする。$g_{ij}$ はグラフ上の距離、$c$ はクロスエントロピー法の目的関数、$s$ は2つの方法の縮尺をそろえる倍率である。複数の基準を同時に最適化する考え方は、Ahmedほか[[5]](#ref-5)にならった。
 
 ```math
-E(x) = \sum_{i<j} \left(1 - \frac{\lVert x_i - x_j \rVert}{g_{ij}}\right)^2 + 0.3 \sum_{i<j} c(s x_i, s x_j)
+E(x) = \sum_{i \lt j} \left(1 - \frac{\lVert x_i - x_j \rVert}{g_{ij}}\right)^2 + 0.3 \sum_{i \lt j} c(s x_i, s x_j)
 ```
 
 **縦横比を保つ。** 論文の描き方は、配置を描画領域いっぱいに、縦と横で別々の倍率で広げる。このとき線の長さがゆがむため、最も大きく描ける角度に回転し、縦横を同じ倍率で広げるようにした。
 
 <p align="center">
-  <img width="720" alt="横軸をcv、縦軸を近傍の保存率とした図。ばねモデル法から、混合と縦横比の維持を加えると、cvが下がり、近傍の保存率はクロスエントロピー法と同程度まで上がる" src="progress_fig5_tradeoff.png">
+  <img width="720" alt="横軸をcv、縦軸を近傍の保存率とした図。ばねモデル法から、混合と縦横比の維持を加えると、cvが下がり、近傍の保存率はクロスエントロピー法と同程度まで上がる" src="images/progress_fig5_tradeoff.png">
 </p>
 
 **図5　`cv`と近傍の保存率（全7,368件）。** スペクトラル法は`cv`の中央値が150.6のため、範囲外である。
@@ -158,7 +158,7 @@ E(x) = \sum_{i<j} \left(1 - \frac{\lVert x_i - x_j \rVert}{g_{ij}}\right)^2 + 0.
 2つを合わせた配置は、表の5つの値すべてで論文の推奨を上回った。クエリごとに見ると、近傍の保存率は7,368件すべて、交差数は98.6%、`cv`は85.1%で改善した。5つの指標がどれも悪化しなかったのは6,145件（83.4%）で、残りは少なくとも1つが悪化している。
 
 <p align="center">
-  <img alt="同じ検索結果をクロスエントロピー法、ばねモデル法、混合法、混合法に縦横比の維持を加えた方法で配置した4つの図" src="progress_fig6_layouts.png">
+  <img alt="同じ検索結果をクロスエントロピー法、ばねモデル法、混合法、混合法に縦横比の維持を加えた方法で配置した4つの図" src="images/progress_fig6_layouts.png">
 </p>
 
 **図6　同じ検索結果の配置の変化。** (d)ではまとまりの形がゆがみにくい一方、左右の余白が増え、文書同士の間隔が狭くなる。
@@ -182,7 +182,7 @@ E(x) = \sum_{i<j} \left(1 - \frac{\lVert x_i - x_j \rVert}{g_{ij}}\right)^2 + 0.
 - **t-FDP**：まとまりの中が密集し、`cv`が152.5、`on`が74に悪化した。文書全体の地図では、ほかの2手法より良かったため既定にしている。
 
 <p align="center">
-  <img width="720" alt="通常の類似度を混ぜる割合を0から1に増やすと、同じ分類の記事を結ぶ線は69.0%から78.4%に増え、説明語が同じ記事を結ぶ線は74.9%から56.5%に減る" src="progress_fig7_blend.png">
+  <img width="720" alt="通常の類似度を混ぜる割合を0から1に増やすと、同じ分類の記事を結ぶ線は69.0%から78.4%に増え、説明語が同じ記事を結ぶ線は74.9%から56.5%に減る" src="images/progress_fig7_blend.png">
 </p>
 
 **図7　通常の類似度を混ぜたときの変化（記事全体をクエリにした200件の平均）。** 縦軸は50%から始まる。
@@ -220,8 +220,8 @@ E(x) = \sum_{i<j} \left(1 - \frac{\lVert x_i - x_j \rVert}{g_{ij}}\right)^2 + 0.
 
 ## 参考文献
 
-1. Mooneyほか, "[The Multi-Dimensional Landscape of Graph Drawing Metrics](https://par.nsf.gov/biblio/10493393)", 2024.
-2. Tombrosほか, "[Query-Sensitive Similarity Measures for the Calculation of Interdocument Relationships](https://doi.org/10.1145/502585.502589)", CIKM, 2001.
-3. Ahmedほか, "[Multicriteria Scalable Graph Drawing via Stochastic Gradient Descent, (SGD)²](https://arxiv.org/abs/2112.01571)", IEEE TVCG, 2022.
-4. Kamadaほか, "[An Algorithm for Drawing General Undirected Graphs](https://doi.org/10.1016/0020-0190(89)90102-6)", Information Processing Letters, 1989.（ばねモデル法）
-5. Yamadaほか, "Cross-Entropy Directed Embedding of Network Data", ICML, 2003.（クロスエントロピー法）
+1. <a id="ref-1"></a>Mooneyほか, "[The Multi-Dimensional Landscape of Graph Drawing Metrics](https://par.nsf.gov/biblio/10493393)", 2024.
+2. <a id="ref-2"></a>Tombrosほか, "[Query-Sensitive Similarity Measures for the Calculation of Interdocument Relationships](https://doi.org/10.1145/502585.502589)", CIKM, 2001.
+3. <a id="ref-3"></a>Kamadaほか, "[An Algorithm for Drawing General Undirected Graphs](https://doi.org/10.1016/0020-0190(89)90102-6)", Information Processing Letters, 1989.（ばねモデル法）
+4. <a id="ref-4"></a>Yamadaほか, "[Cross-Entropy Directed Embedding of Network Data](https://mlanthology.org/icml/2003/yamada2003icml-cross)", ICML, 2003.（クロスエントロピー法）
+5. <a id="ref-5"></a>Ahmedほか, "[Multicriteria Scalable Graph Drawing via Stochastic Gradient Descent, (SGD)²](https://arxiv.org/abs/2112.01571)", IEEE TVCG, 2022.

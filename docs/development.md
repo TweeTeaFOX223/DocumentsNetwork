@@ -28,7 +28,7 @@
 | `docs`                 | 詳しい説明。READMEから参照する                                         |
 
 <p align="center">
-  <img alt="アプリのシーケンス図" src="../0_thesis/app_screen_sequence.png">
+  <img alt="アプリのシーケンス図" src="../0_thesis/images/app_screen_sequence.png">
 </p>
 
 ## テスト
