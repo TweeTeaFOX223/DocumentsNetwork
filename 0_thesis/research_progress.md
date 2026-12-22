@@ -674,12 +674,12 @@ KKCEと縦横比の維持を合わせた図は、2,305件すべてで、論文�
 
 | 追加した方法 | 最も近い先行研究 | 先行研究と同じ点 | 違う点（同じものを見つけられなかった点） | 判断 |
 | ------------ | ---------------- | ---------------- | ---------------------------------------- | ---- |
-| 1. 配置（混合法KKCE、縦横比を保つ） | (SGD)²[[5]](#ref-5)、LGS[[24]](#ref-24)、Inalほか[[25]](#ref-25) | 全体の距離を保つ目的と、近くの文書を保つ目的の両方を考えて配置する。(SGD)²とInalほかは、2つの目的関数を重み付きで足している | ばねモデル法とクロスエントロピー法を、縮尺をそろえてから足す点 | 一部に違い |
+| 1. 配置（混合法KKCE、縦横比を保つ） | (SGD)²[[5]](#ref-5)、LGS[[24]](#ref-24)、Inalほか[[25]](#ref-25) | 全体の距離を保つ目的と、近くの文書を保つ目的の両方を考えて配置する。(SGD)²とInalほかは、複数の目的関数を重み付きで足している | ばねモデル法とクロスエントロピー法を、縮尺をそろえてから足す点 | 一部に違い |
 | 2. 安定性 | Brandesほか[[26]](#ref-26)、[[17]](#ref-17) | 多次元尺度法の配置から計算を始める。前の図の位置から計算を始める | 検索順位の高い文書が左上に寄る向きに反転する点。処理は単純である | 既知 |
 | 3. 線 | Tombrosの博士論文[[27]](#ref-27) | クエリ文書を考慮した類似度と通常の類似度を、重み付きで足す。半分ずつの重みも例に挙げている | クエリ文書を考慮した側に類似貢献度を使う点と、結果を図の線に使う点 | 既知 |
 | 4. 色 | DisCover[[18]](#ref-18)、Dangほか[[28]](#ref-28) | 検索結果をまとめる単語を、1つずつ貪欲に選ぶ | 類似貢献度をもとに色分けの単語を選び、同じ色が増えるほど選ばれにくくする点 | 一部に違い |
 | 5. 検索 | Bruchほか[[29]](#ref-29) | 単語の一致による点数と、意味の近さの点数を、決まった割合で足す | なし。BM25も広く使われている方法である | 既知 |
-| 重み付きグラフ（似ているほど線を短くする） | 垣崎ほか[[30]](#ref-30) | 検索結果の文書を、TF-IDFのコサイン類似度から決めた長さのばねで配置する | 線で結んだ文書だけに長さを決め、混合法や重なりの除去と組み合わせる点 | 既知 |
+| 重み付きグラフ（似ているほど線を短くする） | 垣崎ほか[[30]](#ref-30) | 検索結果の表示を目的に、文書のすべての組を、TF-IDFのコサイン類似度から決めた長さのばねで配置する | 線で結んだ文書だけに長さを決め、混合法や重なりの除去と組み合わせる点 | 既知 |
 
 評価指標も、考え方は既知だった。
 
@@ -759,24 +759,24 @@ KKCEと縦横比の維持を合わせた図は、2,305件すべてで、論文�
 9. <a id="ref-9"></a>Huangほか, "[GovReport](https://huggingface.co/datasets/launch/gov_report)", 2021.（英語の報告書、CC BY 4.0。米国議会調査局の報告書のうち、評価用の362件）
 10. <a id="ref-10"></a>Waddenほか, "[Fact or Fiction: Verifying Scientific Claims](https://aclanthology.org/2020.emnlp-main.609/)", EMNLP, 2020.（[SciFact](https://github.com/allenai/scifact)。主張と根拠の注釈はCC BY 4.0、要旨はODC-By 1.0）
 11. <a id="ref-11"></a>Works Applications, "[Sudachi](https://github.com/WorksApplications/Sudachi)".（形態素解析器。Pythonの実装とcore辞書を使用）
-12. <a id="ref-12"></a>"[Beauty in the Eye of AI: Aligning LLMs and Vision Models with Human Aesthetics in Network Visualization](https://arxiv.org/abs/2604.03417)", arXiv, 2026.
-13. <a id="ref-13"></a>"[Graph Drawing for LLMs: An Empirical Evaluation](https://arxiv.org/abs/2505.03678)", arXiv, 2025.
+12. <a id="ref-12"></a>Zhangほか, "[Beauty in the Eye of AI: Aligning LLMs and Vision Models with Human Aesthetics in Network Visualization](https://arxiv.org/abs/2604.03417)", Computer Graphics Forum（EuroVis）, 2026.
+13. <a id="ref-13"></a>Didimoほか, "[Graph Drawing for LLMs: An Empirical Evaluation](https://arxiv.org/abs/2505.03678)", arXiv, 2025.
 14. <a id="ref-14"></a>Smuckerほか, "[Find-Similar: Similarity Browsing as a Search Tool](https://ciir-publications.cs.umass.edu/getpdf.php?id=614)", SIGIR, 2006.
 15. <a id="ref-15"></a>Leuskiほか, "[Strategy-based Interactive Cluster Visualization for Information Retrieval](https://people.ict.usc.edu/~leuski/publications/papers/ir-152.pdf)", International Journal on Digital Libraries, 2000.
 16. <a id="ref-16"></a>Voorheesほか, "[TREC-COVID: Constructing a Pandemic Information Retrieval Test Collection](https://arxiv.org/abs/2005.04474)", 2020.（BEIRで配布されている形式を使用）
-17. <a id="ref-17"></a>Brandesほか, "[A Quantitative Comparison of Stress-Minimization Approaches for Offline Dynamic Graph Drawing](https://link.springer.com/content/pdf/10.1007/978-3-642-25878-7_11.pdf)", Graph Drawing, 2011.
+17. <a id="ref-17"></a>Brandesほか, "[A Quantitative Comparison of Stress-Minimization Approaches for Offline Dynamic Graph Drawing](https://doi.org/10.1007/978-3-642-25878-7_11)", Graph Drawing, 2011.
 18. <a id="ref-18"></a>Kummamuruほか, "[A Hierarchical Monothetic Document Clustering Algorithm for Summarization and Browsing Search Results](https://archives.iw3c2.org/www2004/proceedings/docs/1p658.pdf)", WWW, 2004.（DisCover）
 19. <a id="ref-19"></a>Kimほか, "[Alignment Rationale for Query-Document Relevance](https://par.nsf.gov/servlets/purl/10357771)", SIGIR, 2022.
 20. <a id="ref-20"></a>van Wageningenほか, "[Same Quality Metrics, Different Graph Drawings](https://arxiv.org/abs/2508.15557)", Graph Drawing, 2025.
 21. <a id="ref-21"></a>Liuほか, "[The Sprawlter Graph Readability Metric: Combining Sprawl and Area-aware Clutter](https://www.cs.ubc.ca/labs/imager/tr/2020/sprawlter/)", IEEE TVCG, 2020.
 22. <a id="ref-22"></a>"[EveryCRSReport.com](https://www.everycrsreport.com/topics.html)".（米国議会調査局の報告書と、話題の分類）
 23. <a id="ref-23"></a>Vennaほか, "[Information Retrieval Perspective to Nonlinear Dimensionality Reduction for Data Visualization](https://jmlr.org/papers/v11/venna10a.html)", Journal of Machine Learning Research, 2010.
-24. <a id="ref-24"></a>Millerほか, "[Balancing between the Local and Global Structures (LGS) in Graph Embedding](https://arxiv.org/abs/2308.16403)", arXiv, 2023.
+24. <a id="ref-24"></a>Millerほか, "[Balancing between the Local and Global Structures (LGS) in Graph Embedding](https://arxiv.org/abs/2308.16403)", Graph Drawing, 2023.
 25. <a id="ref-25"></a>Inalほか, "[Inductive Graph Layout with Implicit Neural Fields](https://arxiv.org/abs/2608.08876)", arXiv, 2026.
-26. <a id="ref-26"></a>Brandesほか, "[An Experimental Study on Distance-Based Graph Drawing](https://link.springer.com/doi/10.1007/978-3-642-00219-9_21)", Graph Drawing, 2009.
+26. <a id="ref-26"></a>Brandesほか, "[An Experimental Study on Distance-Based Graph Drawing](https://doi.org/10.1007/978-3-642-00219-9_21)", Graph Drawing, 2008.（論文集は2009年刊）
 27. <a id="ref-27"></a>Tombros, "[The Effectiveness of Query-Based Hierarchic Clustering of Documents for Information Retrieval](https://theses.gla.ac.uk/76214/)", University of Glasgow, 2002.（博士論文。7章の式7.3〜7.5）
 28. <a id="ref-28"></a>Dangほか, "[Term Level Search Result Diversification](https://maroo.cs.umass.edu/getpdf.php?id=1094)", SIGIR, 2013.
-29. <a id="ref-29"></a>Bruchほか, "[An Analysis of Fusion Functions for Hybrid Retrieval](https://arxiv.org/abs/2210.11934)", arXiv, 2023.
+29. <a id="ref-29"></a>Bruchほか, "[An Analysis of Fusion Functions for Hybrid Retrieval](https://arxiv.org/abs/2210.11934)", ACM Transactions on Information Systems, 2023.
 30. <a id="ref-30"></a>垣崎ほか, "[ばねモデルを用いた検索結果のグラフレイアウト手法](https://www.ieice.org/publications/conference-FIT-DVDs/FIT2007/pdf/D/D_007.pdf)", FIT, 2007.
 31. <a id="ref-31"></a>Leeほか, "[Quality Assessment of Dimensionality Reduction: Rank-Based Criteria](https://perso.uclouvain.be/michel.verleysen/papers/neurocomputing09jl.pdf)", Neurocomputing, 2009.
 32. <a id="ref-32"></a>Dunneほか, "[Improving Graph Drawing Readability by Incorporating Readability Metrics: A Software Tool for Network Analysts](https://www.cs.umd.edu/users/ben/papers/Dunne2009Improving.pdf)", University of Maryland, 2009.
