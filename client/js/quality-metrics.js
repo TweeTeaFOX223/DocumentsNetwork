@@ -1,21 +1,4 @@
-// 配置方法の色と形。色は、色覚の違いがあっても、どの2色の組み合わせも見分けられるように選んだ。
-// 点が重なっても区別できるように、形も変える。形は、半径1の円とほぼ同じ面積の多角形で、KKは円にする
-const visualMarks = {
-    SE: { color: "#f8557e", shape: [[-0.89, -0.89], [0.89, -0.89], [0.89, 0.89], [-0.89, 0.89]] },
-    MDS: { color: "#9e7520", shape: [[0, -1.4], [1.25, 0.85], [-1.25, 0.85]] },
-    CE: { color: "#04a3a7", shape: [[0, -1.3], [1.3, 0], [0, 1.3], [-1.3, 0]] },
-    KK: { color: "#594beb", shape: null },
-    KKCE: { color: "#256127", shape: [[0, 1.4], [1.25, -0.85], [-1.25, -0.85]] }
-};
-
-/* 配置方法を表す点のSVGを作る関数 */
-function renderVisualMark(visual, x, y, radius, attributes)
-{
-    const { color, shape } = visualMarks[normalizeQualityVisualKey(visual)] || { color: "#667788", shape: null };
-    if (!shape) return `<circle cx="${x}" cy="${y}" r="${radius}" fill="${color}" ${attributes}></circle>`;
-    const points = shape.map(([dx, dy]) => `${x + dx * radius},${y + dy * radius}`).join(" ");
-    return `<polygon points="${points}" fill="${color}" ${attributes}></polygon>`;
-}
+// 評価指標の計算
 
 /* 0から最大値までを、切りのよい間隔で5つ前後に分けた目盛りを返す関数 */
 export function getTicks(max)
@@ -24,18 +7,6 @@ export function getTicks(max)
     const power = 10 ** Math.floor(Math.log10(rough));
     const step = [1, 2, 2.5, 5, 10].map((n) => n * power).find((n) => n >= rough);
     return Array.from({ length: Math.ceil(max / step - 1e-9) + 1 }, (_, i) => Number((i * step).toPrecision(12)));
-}
-
-function normalizeQualityVisualKey(visual)
-{
-    const text = String(visual || "").toUpperCase();
-    // ほかの名前を含むため、先に調べる
-    if (text.includes("KKCE")) return "KKCE";
-    if (text.includes("(SE)") || text.includes("SE")) return "SE";
-    if (text.includes("(MDS)") || text.includes("MDS")) return "MDS";
-    if (text.includes("(CE)") || text.includes("CE")) return "CE";
-    if (text.includes("(KK)") || text.includes("KK")) return "KK";
-    return String(visual || "?");
 }
 
 export function escapeQualityHtml(text)
@@ -224,113 +195,4 @@ function getReferenceQualityMetrics(nodes, edges)
 export function formatQualityValue(value, digits)
 {
     return value === null || value === undefined || !Number.isFinite(value) ? "—" : value.toFixed(digits);
-}
-
-export function getQualitySeriesFromLogs(requestLogs)
-{
-    return requestLogs
-        .map((log, index) => {
-            const metrics = getVisualizationQualityMetrics(log.response, false);
-            if (!metrics) return null;
-            const generation = log.generation || {};
-            const visual = generation.visual || log.request?.networkType || "?";
-            const label = [
-                visual,
-                generation.graph || log.request?.graphType || "?",
-                generation.search || (log.request?.searchNum ? `${log.request.searchNum}件` : "?"),
-                ...(log.request?.removeOverlaps ? ["重なり除去"] : []),
-                ...(log.request?.keepAspect ? ["縦横比維持"] : []),
-                ...(log.request?.stableLayout ? ["形を安定"] : []),
-                ...(log.request?.distinctKeywords ? ["色の偏り減"] : []),
-                ...(log.request?.blendSimilarity ? ["通常の類似度も使用"] : []),
-                ...(log.request?.ranking ? [log.request.ranking] : []),
-                ...(log.request?.weights ? ["重み変更"] : [])
-            ].join(" / ");
-            return {
-                index,
-                cv: metrics.cv,
-                overlapPairs: metrics.overlapPairs,
-                label,
-                fileName: generation.fileName || log.request?.name || "?",
-                visual,
-                isLatest: index === requestLogs.length - 1
-            };
-        })
-        .filter(Boolean);
-}
-
-/* cvとonの散布図のHTMLを作る関数。isLatestの点は、縁を黒くして最も手前に描く */
-export function renderQualityScatter(points, title = "蓄積されたグラフの比較散布図")
-{
-    if (!points.length) {
-        return `<div class="quality-empty">評価対象のグラフがまだありません。</div>`;
-    }
-
-    const width = 900;
-    const height = 340;
-    const margin = { top: 18, right: 18, bottom: 52, left: 86 };
-    const plotWidth = width - margin.left - margin.right;
-    const plotHeight = height - margin.top - margin.bottom;
-    const maxCv = Math.max(1, ...points.map((point) => point.cv));
-    const maxOverlap = Math.max(1, ...points.map((point) => point.overlapPairs));
-    const xTicks = getTicks(maxCv * 1.05);
-    const yTicks = getTicks(maxOverlap * 1.05);
-    const xMax = xTicks[xTicks.length - 1];
-    const yMax = yTicks[yTicks.length - 1];
-
-    const xPos = (value) => margin.left + (value / xMax) * plotWidth;
-    const yPos = (value) => margin.top + plotHeight - (value / yMax) * plotHeight;
-
-    const xGrid = xTicks.map((value) => {
-        const x = xPos(value);
-        return `
-            <line x1="${x}" y1="${margin.top}" x2="${x}" y2="${margin.top + plotHeight}" stroke="#e3e8ee" stroke-width="1"></line>
-            <text x="${x}" y="${height - 18}" text-anchor="middle" font-size="12" fill="#556576">${value}</text>
-        `;
-    }).join("");
-    const yGrid = yTicks.map((value) => {
-        const y = yPos(value);
-        return `
-            <line x1="${margin.left}" y1="${y}" x2="${margin.left + plotWidth}" y2="${y}" stroke="#e3e8ee" stroke-width="1"></line>
-            <text x="${margin.left - 16}" y="${y + 4}" text-anchor="end" font-size="12" fill="#556576">${value}</text>
-        `;
-    }).join("");
-    const legendItems = Array.from(new Set(points.map((point) => point.visual)))
-        .map((visual) => `
-            <span><svg viewBox="-8 -8 16 16" width="14" height="14" aria-hidden="true">${renderVisualMark(visual, 0, 0, 5.5, "")}</svg>${escapeQualityHtml(visual)}</span>
-        `).join("");
-    const hasLatest = points.some((point) => point.isLatest);
-
-    const dots = points.map((point) => {
-        const x = xPos(point.cv);
-        const y = yPos(point.overlapPairs);
-        const radius = point.isLatest ? 6 : 4.5;
-        const stroke = point.isLatest ? "#111111" : "#ffffff";
-        const strokeWidth = point.isLatest ? 2 : 1.2;
-        return `
-            <g>
-                <title>${escapeQualityHtml(`${point.fileName}\n${point.label}\ncv ${point.cv.toFixed(2)}、on ${point.overlapPairs}`)}</title>
-                ${renderVisualMark(point.visual, x, y, radius, `stroke="${stroke}" stroke-width="${strokeWidth}"`)}
-            </g>
-        `;
-    }).join("");
-
-    return `
-        <div class="quality-scatter-wrap">
-            <div class="quality-scatter-title">${escapeQualityHtml(title)}（左下ほど高評価）</div>
-            <div class="quality-legend">
-                <strong>凡例</strong>
-                ${legendItems}
-                ${hasLatest ? `<span><i class="is-latest"></i>最新生成</span>` : ""}
-            </div>
-            <svg class="quality-scatter-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeQualityHtml(title)}。横軸はcv、縦軸はon">
-                ${xGrid}
-                ${yGrid}
-                <rect x="${margin.left}" y="${margin.top}" width="${plotWidth}" height="${plotHeight}" fill="transparent" stroke="#9cadbd" stroke-width="1.5"></rect>
-                ${dots}
-                <text x="${margin.left + plotWidth / 2}" y="${height - 4}" text-anchor="middle" font-size="12" fill="#425466">評価項目1: エッジ長の変動係数 cv</text>
-                <text x="24" y="${margin.top + plotHeight / 2}" text-anchor="middle" font-size="12" fill="#425466" transform="rotate(-90 24 ${margin.top + plotHeight / 2})">評価項目2: 重なりペア数 on</text>
-            </svg>
-        </div>
-    `;
 }

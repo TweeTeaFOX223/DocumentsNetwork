@@ -4,7 +4,7 @@ import { setupComparison } from "./compare.js";
 import { boxFormId } from "./constants.js";
 import { renderDatasetInfo } from "./dataset.js";
 import { bindTabs } from "./dom.js";
-import { runAllCombinationsExperiment } from "./experiment.js";
+import { setupExperiment, updateExperimentForm } from "./experiment.js";
 import { handleFormSubmit } from "./generation.js";
 import { setupGuides } from "./guide.js";
 import { applyGraphDisplayMode, fitGraphHeight, setGraphWorkspaceLocked, setupGraphSplitters } from "./layout.js";
@@ -16,7 +16,6 @@ import { generateColorControl } from "./toolbar.js";
 
 setupQueryForm();
 document.querySelector(boxFormId).addEventListener("submit", handleFormSubmit);
-document.querySelector("#run-all-combinations").addEventListener("click", runAllCombinationsExperiment);
 bindTabs([...document.querySelectorAll(".tab-list .tab-button")]);
 applyGraphDisplayMode("side");
 generateColorControl();
@@ -24,11 +23,13 @@ setGraphWorkspaceLocked(true);
 setupGraphSplitters();
 setupGuides();
 setupComparison();
+setupExperiment();
 renderDatasetInfo();
 setupLogPanel();
 fitGraphHeight();
 window.addEventListener("resize", fitGraphHeight);
-renderRankings();
+// 使える検索方法が分かると、実験の組み合わせの数も決まる
+renderRankings().then(updateExperimentForm);
 // 「戻る」「進む」と、開いているタブに別の検索条件のURLを貼り付けたとき
 window.addEventListener("popstate", () => {
     if (store.isGenerating) location.reload();

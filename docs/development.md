@@ -23,7 +23,7 @@
 | `client/index.html`、`client/map.html` | 検索結果の画面と、コーパス全体の地図の画面             |
 | `client/js`            | 画面のJavaScript（ESモジュール）。`main.js` が検索結果の画面、`map.js` が地図の入口。複数のモジュールで使う状態は `store.js` にまとめる。「手法の比較」タブは `compare.js` にある |
 | `client/css`           | 画面のCSS。色は `base.css` の変数で指定する                            |
-| `client/vendor`        | 画面で使うライブラリ（Mermaid、JSZip）とフォント（Lato）。MermaidとJSZipは、使うときに読み込む |
+| `client/vendor`        | 画面で使うライブラリ（Mermaid）とフォント（Lato）。Mermaidは、使うときに読み込む |
 | `client/tests`         | 画面の操作テスト（Playwright）と、評価の計算のテスト                   |
 | `package.ps1`          | 配布用zipの作成                                                        |
 | `app/tests/golden`     | 元のC言語版から作成した正解データ。`cargo test --release` で比較する（`SE` を除く） |

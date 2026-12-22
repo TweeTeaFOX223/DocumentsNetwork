@@ -1,12 +1,15 @@
 // 通信ログと評価の表示
 import { rankingLabelMap } from "./constants.js";
 import { downloadFile, getNowTokyoFileStamp } from "./dom.js";
-import { formatQualityValue, getQualitySeriesFromLogs, getVisualizationQualityMetrics, renderQualityScatter } from "./quality-metrics.js";
+import { formatQualityValue, getVisualizationQualityMetrics } from "./quality-metrics.js";
+import { createScatterView, getScatterPointsFromLogs, showQualityScatter } from "./quality-scatter.js";
 
 // 通信ログ
 const requestLogs = [];
+const scatterView = createScatterView();
 
-export function createLogRecord(requestPayload)
+/* 通信の記録を作る関数。isKeptがfalseなら、通信ログには残さず、呼び出し側に返すだけにする */
+export function createLogRecord(requestPayload, isKept = true)
 {
     const record = {
         timestamp: new Date().toISOString(),
@@ -14,9 +17,22 @@ export function createLogRecord(requestPayload)
         response: null,
         error: null
     };
+    if (isKept) keepLogRecord(record);
+    return record;
+}
+
+/* 記録を通信ログに残す関数。すでに残していれば、何もしない */
+export function keepLogRecord(record)
+{
+    if (requestLogs.includes(record)) return;
     requestLogs.push(record);
     renderDebugPanel();
-    return record;
+}
+
+/* 通信ログに残した記録を変えたときに、表示を更新する関数 */
+function renderLogRecord(record)
+{
+    if (requestLogs.includes(record)) renderDebugPanel();
 }
 
 export function updateLogResponse(record, response, responseText, responseJson)
@@ -28,7 +44,7 @@ export function updateLogResponse(record, response, responseText, responseJson)
         contentType: response.headers.get("Content-Type") || "",
         body: responseJson ?? responseText
     };
-    renderDebugPanel();
+    renderLogRecord(record);
 }
 
 export function updateLogError(record, errorMessage)
@@ -37,13 +53,13 @@ export function updateLogError(record, errorMessage)
         message: errorMessage,
         at: new Date().toISOString()
     };
-    renderDebugPanel();
+    renderLogRecord(record);
 }
 
 export function updateLogGeneration(record, generation)
 {
     record.generation = generation;
-    renderDebugPanel();
+    renderLogRecord(record);
 }
 
 function saveLogs(data, filePrefix)
@@ -126,7 +142,6 @@ function renderDebugPanel()
     const rankingNote = latest?.request?.ranking || latest?.request?.weights
         ? `<div class="quality-panel-note is-warning">このグラフは、論文外の検索条件（${latest.request.ranking ? rankingLabelMap[latest.request.ranking] : "単語の重みの変更"}）で選んだ文書を使っています。論文の方法の結果と比べるときは注意してください。</div>`
         : "";
-    const qualitySeries = getQualitySeriesFromLogs(requestLogs);
     const qualityPanelHtml = latestMetrics
         ? `
             <div class="quality-panel">
@@ -202,8 +217,8 @@ function renderDebugPanel()
                 </div>
                 <div class="quality-section">
                     <div class="quality-section-title">蓄積されたグラフの比較散布図</div>
-                    <div class="quality-section-note">過去に生成した複数のグラフを比較します。配置方法ごとに、点の色と形を変えています。</div>
-                    ${renderQualityScatter(qualitySeries)}
+                    <div class="quality-section-note">過去に生成した複数のグラフを比較します。凡例では、点の色と形で分ける設定を選べます。値を押すと、その値の点を隠せます。</div>
+                    <div id="quality-scatter"></div>
                 </div>
             </div>
         `
@@ -215,6 +230,8 @@ function renderDebugPanel()
         `;
 
     boxQuality.innerHTML = qualityPanelHtml;
+    const scatter = boxQuality.querySelector("#quality-scatter");
+    if (scatter) showQualityScatter(scatter, getScatterPointsFromLogs(requestLogs), "蓄積されたグラフの比較散布図", scatterView);
     boxLog.querySelector("#save-all-logs").textContent = `すべてのログを保存 (${requestLogs.length})`;
     boxLog.querySelector("#debug-request").textContent = requestText;
     boxLog.querySelector("#debug-response").textContent = responseText;

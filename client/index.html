@@ -181,12 +181,17 @@
                         <h4>エラー</h4>
                         <pre id="debug-error" class="debug-pre"></pre>
                         <div class="experiment-feature-block">
+                            <h3>全設定の実験</h3>
                             <p class="experiment-feature-note">
-                                実験用機能です。80通り（配置方法5 × グラフの種類4 × 検索件数4）の一括実行を行います。
+                                実験用機能です。入力中のクエリ文書で、設定のすべての組み合わせの図を作り、評価の値を比べます。終わると、この下に結果の散布図と表を表示します。
                             </p>
-                            <button type="button" class="button is-primary experiment-run-button" id="run-all-combinations">
-                                入力中のクエリ文書で全設定の実験(80通り)を実行してZIP保存
-                            </button>
+                            <div class="option-list">
+                                <label class="option-item"><input type="checkbox" id="experiment-save-zip" checked>図と通信ログをZIPで保存する</label>
+                                <label class="option-item"><input type="checkbox" id="experiment-all-options">論文外の設定もすべて試す <span class="option-badge is-extra">論文外</span></label>
+                            </div>
+                            <p id="experiment-plan" class="experiment-feature-note"></p>
+                            <button type="button" class="button is-primary experiment-run-button" id="run-all-combinations"></button>
+                            <div id="experiment-results" class="experiment-results" hidden></div>
                         </div>
                     </div>
                 </section>

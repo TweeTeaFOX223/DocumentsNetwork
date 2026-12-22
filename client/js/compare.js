@@ -6,7 +6,8 @@ import { getNetworkOption } from "./conditions.js";
 import { graphLabelMap, rankingLabelMap, visualLabelMap } from "./constants.js";
 import { createTextElement, downloadFile, find, getNowTokyoFileStamp } from "./dom.js";
 import { toCsv } from "./export.js";
-import { getVisualizationQualityMetrics, renderQualityScatter } from "./quality-metrics.js";
+import { getVisualizationQualityMetrics } from "./quality-metrics.js";
+import { createScatterView, showQualityScatter, toSettingValues } from "./quality-scatter.js";
 import { getQueryInput } from "./query.js";
 import { createRequestPayload } from "./request.js";
 import { currentCollection, store } from "./store.js";
@@ -133,7 +134,7 @@ function setRunning(isRunning)
 }
 
 /* 見出しの行と、行の配列から表を作る関数。各行の最初の項目を、行の見出しにする */
-function createTable(caption, head, rows)
+export function createTable(caption, head, rows)
 {
     const table = document.createElement("table");
     table.className = "compare-table";
@@ -158,7 +159,7 @@ function createTable(caption, head, rows)
     return wrap;
 }
 
-function createCsvButton(name, getRows)
+export function createCsvButton(name, getRows)
 {
     const button = createTextElement("button", "sub-button", "CSVで保存");
     button.type = "button";
@@ -168,7 +169,7 @@ function createCsvButton(name, getRows)
     return button;
 }
 
-function createHeader(id, title, ...actions)
+export function createHeader(id, title, ...actions)
 {
     const header = createTextElement("div", "compare-header", "");
     const heading = createTextElement("h3", "", title);
@@ -231,13 +232,12 @@ function showLayoutComparison(outcomes, option)
     const points = done.flatMap(({ text, result }) => result.map((cell) => ({
         cv: cell.cv,
         overlapPairs: cell.overlapPairs,
-        label: visualLabelMap[cell.visual],
         fileName: text.name,
-        visual: visualLabelMap[cell.visual],
+        settings: toSettingValues({ ...option, visual: cell.visual }),
         isLatest: false
     })));
     const scatter = document.createElement("div");
-    scatter.innerHTML = renderQualityScatter(points, `${done.length}件の文章と${visuals.length}種類の配置方法の散布図`);
+    showQualityScatter(scatter, points, `${done.length}件の文章と${visuals.length}種類の配置方法の散布図`, createScatterView());
 
     const conditions = createTextElement("p", "compare-note",
         `線の結び方は${graphLabelMap[option.graph]}、検索件数は${option.search}件（入力した文章を含む）です。cvは線の長さのばらつき、onは重なっている丸の組の数です。論文の評価では、どちらも小さいほど良い配置とします。`);

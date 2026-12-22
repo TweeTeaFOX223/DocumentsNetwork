@@ -94,12 +94,12 @@ export async function getWakachiSentence(sentence)
     return (await response.json()).wakachiSentence;
 }
 
-/* ネットワーク図の生成関数 */
-export async function generateNetWork(uploadDocument, optionOverride = null, previous = [])
+/* ネットワーク図の生成関数。isDrawnがfalseなら図を描かず、isKeptがfalseなら通信ログに残さない */
+export async function generateNetWork(uploadDocument, optionOverride = null, previous = [], { isDrawn = true, isKept = true } = {})
 {
     const option = optionOverride || store.networkOption;
     const requestPayload = createRequestPayload(uploadDocument, option, previous);
-    const logRecord = createLogRecord(requestPayload);
+    const logRecord = createLogRecord(requestPayload, isKept);
     let responseReceived = false;
 
     // バックエンド側からデータを取得
@@ -134,7 +134,7 @@ export async function generateNetWork(uploadDocument, optionOverride = null, pre
             return { success: false, logRecord, message: "サーバーの応答を読み取れませんでした。" };
         }
 
-        generateComponents(responseJson); // DOM を生成
+        if (isDrawn) generateComponents(responseJson); // DOM を生成
         return { success: true, logRecord, responseJson };
     }
     catch (error) {

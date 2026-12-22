@@ -154,6 +154,15 @@
     color: var(--text-muted);
     font-size: 13px;
 }
+.experiment-feature-block .option-list {
+    margin-bottom: 8px;
+}
+.experiment-results {
+    margin-top: 16px;
+}
+.experiment-results .quality-scatter-wrap {
+    margin-bottom: 14px;
+}
 .experiment-run-button {
     min-height: 44px;
     font-size: 15px;
@@ -475,6 +484,55 @@
 .quality-legend .is-latest {
     border: 2px solid #111111;
     background: var(--surface);
+}
+.quality-legend label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.scatter-color-by {
+    min-height: 28px;
+    padding: 2px 6px;
+    border: 1px solid var(--border-input);
+    border-radius: 6px;
+    background: var(--surface);
+    font-size: 12px;
+}
+.scatter-settings {
+    display: flex;
+    flex-wrap: wrap;
+    flex-basis: 100%;
+    gap: 6px 20px;
+}
+.scatter-setting {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+}
+.scatter-value {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 26px;
+    padding: 2px 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 12px;
+    cursor: pointer;
+}
+.scatter-value small {
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+/* 隠している値 */
+.scatter-value[aria-pressed="false"] {
+    border-style: dashed;
+    background: var(--surface-sub);
+    color: var(--text-muted);
+    text-decoration: line-through;
 }
 @media (max-width: 1000px) {
     .app-links {
