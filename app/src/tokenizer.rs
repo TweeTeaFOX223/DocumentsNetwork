@@ -76,6 +76,9 @@ impl Tokenizer {
 }
 
 /// 数字の連続を0に統一し、記号と改行を取り除き、英数字の前後を空白で区切る。
+///
+/// 英数字にはさまれた改行とタブは、英文の単語がつながらないように空白にする。日本語の文は、
+/// 単語の途中で改行することがあるため、改行を取り除いてつなげる。
 fn preprocess(text: &str) -> String {
     let mut zeroed = String::with_capacity(text.len());
     for c in text.chars() {
@@ -90,19 +93,25 @@ fn preprocess(text: &str) -> String {
     }
     let mut result = String::with_capacity(zeroed.len());
     let mut previous_is_alphanumeric = false;
+    let mut after_break = false;
     for c in zeroed.to_lowercase().chars() {
         if matches!(c, ',' | '\t' | '\r' | '\n') || PUNCTUATION.contains(c) {
+            after_break |= matches!(c, '\t' | '\r' | '\n');
             continue;
         }
         let is_alphanumeric = matches!(c, 'a'..='z' | '0'..='9');
         let is_space = matches!(c, ' ' | '\u{3000}');
-        if (is_space || is_alphanumeric != previous_is_alphanumeric) && !result.ends_with(' ') {
+        let is_next_word = after_break && is_alphanumeric;
+        if (is_space || is_next_word || is_alphanumeric != previous_is_alphanumeric)
+            && !result.ends_with(' ')
+        {
             result.push(' ');
         }
         if !is_space {
             result.push(c);
         }
         previous_is_alphanumeric = is_alphanumeric;
+        after_break = false;
     }
     result.trim().to_owned()
 }
@@ -120,6 +129,18 @@ mod tests {
             ("１２３", "１２３"),
             ("3.14と10,000", "00 と 00"),
             ("", ""),
+        ] {
+            assert_eq!(preprocess(input), expected, "入力: {input}");
+        }
+    }
+
+    #[test]
+    fn 英文の改行では単語をつなげない() {
+        for (input, expected) in [
+            ("nuclear power\nplants", "nuclear power plants"),
+            ("the end.\r\n\r\nNext\tone", "the end next one"),
+            ("\nstart", "start"),
+            ("文書の検\n索", "文書の検索"),
         ] {
             assert_eq!(preprocess(input), expected, "入力: {input}");
         }
