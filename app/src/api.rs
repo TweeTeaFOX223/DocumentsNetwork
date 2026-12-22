@@ -39,7 +39,8 @@ const QUERY_ID: usize = 0;
 #[openapi(
     info(
         title = "DocumentsNetwork API",
-        description = "類似貢献度に基づいて、文章に似ている文書を検索し、ネットワーク図の座標を計算するAPI。\n\n\
+        description = "類似貢献度に基づいて、文章に似ている文書を検索し、ネットワーク図の座標を計算するAPI。\
+                       手法を検証するための実験用で、運用中のシステムからの常時利用は想定していない。\n\n\
                        エラーはRFC 9457の形式(application/problem+json)で返す。\n\n\
                        検索対象のデータ(コレクション)は、起動時に読み込んだ`default`のほかに、\
                        `PUT /api/v1/collections/{name}`で登録できる。登録と削除は、サーバーと同じPCからだけ受け付ける。\
@@ -304,7 +305,8 @@ struct Edge {
     source: usize,
     /// 文書の番号
     target: usize,
-    /// 2つの文書の類似貢献度の近さ(0から1)。1に近いほど、同じ単語を理由にクエリ文書と似ている
+    /// 2つの文書の類似貢献度の近さ(0から1)。1に近いほど、同じ単語を理由にクエリ文書と似ている。
+    /// `blendSimilarity`が`true`のときは、この値と、クエリ文書によらない通常の類似度との平均
     similarity: f64,
 }
 
