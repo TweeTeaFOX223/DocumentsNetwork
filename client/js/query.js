@@ -22,6 +22,21 @@ const englishSamples = {
     "Education": "University education is becoming more expensive every year. Some people believe that tuition should be free for all students, because society benefits from skilled graduates. Others argue that students should pay their own fees, since they will earn higher salaries in the future.",
     "Vegetarian": "Eating less meat is good for both our health and the environment. Raising animals for food uses a great deal of land and water, produces greenhouse gases, and causes animals to suffer. People can get enough protein from beans, nuts and vegetables."
 };
+// 自動で取得する長文のデータ(--samples)は、内容が偏っているため、合う文章を別に用意する
+const collectionSamples = {
+    jnlp: {
+        "機械翻訳": "ニューラル機械翻訳では、大量の対訳コーパスを使ってモデルを学習する。しかし、対訳データが少ない言語や専門分野では、十分な翻訳精度が得られない。単言語コーパスの利用や、訳語の選択を改善する方法が研究されている。",
+        "対話システム": "利用者と自然に会話できる対話システムを作るには、発話の意図を理解し、文脈に合った応答を生成する必要がある。雑談対話と、予約や案内などの課題を達成するための対話では、評価の方法も異なる。",
+        "固有表現抽出": "文章から人名、地名、組織名などの固有表現を抽出する。形態素解析の結果や辞書を手がかりに、機械学習で単語ごとにラベルを付ける。正解データを作るには人手がかかる。",
+        "自動要約": "新聞記事などの文書から重要な文を選び、短い要約を作る。文の位置や単語の重要度を使って文を選ぶ方法と、新しい文を生成する方法がある。人が作った要約と比べて評価する。"
+    },
+    crs: {
+        "Arms sales": "Congress reviews proposed sales of weapons to foreign governments. The President must notify Congress before major arms sales, and lawmakers may try to block a sale because of human rights concerns or regional security.",
+        "Health insurance": "Millions of Americans get health insurance through Medicare, Medicaid or private plans offered by employers. Congress has debated how to lower prescription drug prices and reduce surprise medical bills for patients.",
+        "Immigration": "Asylum seekers and unaccompanied children arriving at the southwest border are processed by immigration officers. Policy options include border security funding, detention, and changes to asylum law.",
+        "Climate change": "Greenhouse gas emissions from power plants and vehicles contribute to climate change. Policy options include a carbon tax, clean energy tax credits, and tighter emission standards."
+    }
+};
 
 /* 入力欄の改行はLFにそろえられるため、比較のときだけ同じ形に直す関数 */
 function normalizeNewlines(text)
@@ -149,10 +164,11 @@ function resetWordWeights()
     renderWordWeights();
 }
 
-/* 「例」のボタンを、検索対象のデータの言語に合わせて並べる関数 */
-export function renderSampleQueries(isEnglish)
+/* 「例」のボタンを、検索対象のデータの内容と言語に合わせて並べる関数 */
+export function renderSampleQueries(collection, isEnglish)
 {
-    const samples = isEnglish ? englishSamples : japaneseSamples;
+    const samples = Object.hasOwn(collectionSamples, collection) ? collectionSamples[collection]
+        : isEnglish ? englishSamples : japaneseSamples;
     document.querySelector("#sample-queries").replaceChildren(createTextElement("span", "", "例:"),
         ...Object.entries(samples).map(([name, text]) => {
             const button = createTextElement("button", "sub-button", name);
@@ -165,7 +181,7 @@ export function renderSampleQueries(isEnglish)
 
 export function setupQueryForm()
 {
-    renderSampleQueries(false);
+    renderSampleQueries("", false);
     const form = document.querySelector(boxFormId);
     const fileInput = find("#query-file", HTMLInputElement, form);
 

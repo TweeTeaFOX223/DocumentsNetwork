@@ -1,4 +1,4 @@
-//! 実験用のデータの自動取得を、このPCに立てた配布元の代わりのサーバーで確かめる。外部には接続しない。
+//! 公開データの自動取得を、このPCに立てた配布元の代わりのサーバーで確かめる。外部には接続しない。
 
 mod common;
 
@@ -44,7 +44,7 @@ fn sample(url: String) -> Sample {
         license: "",
         url,
         bytes: BODY.len() as u64,
-        sha256: Sha256::digest(BODY).iter().map(|b| format!("{b:02x}")).collect(),
+        sha256: Some(Sha256::digest(BODY).iter().map(|b| format!("{b:02x}")).collect()),
         format: Format::JaGovFaqs,
     }
 }
@@ -85,8 +85,9 @@ fn 内容の違うファイルと_取得できないファイルは登録しな�
     let url = format!("{server}/data.jsonl");
     let stopped = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
     for (name, sample, reason) in [
-        ("hash", Sample { sha256: "0".repeat(64), ..sample(url.clone()) }, "一致しません"),
-        ("size", Sample { bytes: 10, ..sample(url) }, "一致しません"),
+        ("hash", Sample { sha256: Some("0".repeat(64)), ..sample(url.clone()) }, "一致しません"),
+        ("size", Sample { bytes: 10, ..sample(url.clone()) }, "一致しません"),
+        ("large", Sample { bytes: 10, sha256: None, ..sample(url.clone()) }, "読み取れません"),
         ("missing", sample(format!("{server}/none")), "404"),
         ("stopped", sample(format!("http://{stopped}/data.jsonl")), "ダウンロードできません"),
     ] {

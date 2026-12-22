@@ -41,8 +41,8 @@ struct Args {
     /// static-embedding-japaneseのtokenizer.jsonとmodel.safetensorsを置く
     #[arg(long, value_name = "DIR")]
     embedding: Option<PathBuf>,
-    /// 研究の実験で使ったデータ(官公庁のFAQと英語の議論文、合計約25MB)を、起動後に配布元から
-    /// ダウンロードし、検索対象に加える。すでに登録してあれば、ダウンロードしない
+    /// 公開されている4つのデータ(官公庁のFAQ、英語の議論文、日本語の論文、英語の報告書。合計約65MB)を、
+    /// 起動後に配布元からダウンロードし、検索対象に加える。すでに登録してあれば、ダウンロードしない
     #[arg(long, overrides_with = "samples")]
     samples: bool,
     /// 待ち受けるアドレス。ほかのPCからも使う場合は0.0.0.0を指定する

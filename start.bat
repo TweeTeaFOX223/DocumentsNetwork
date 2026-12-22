@@ -1,6 +1,6 @@
 @echo off
 rem Build (first time only takes a few minutes) and start DocumentsNetwork.
-rem --samples downloads the two datasets used in the experiments (about 25 MB, first time only).
+rem --samples downloads four public datasets (about 65 MB in total, first time only).
 cd /d "%~dp0app"
 where cargo >nul 2>nul
 if errorlevel 1 (

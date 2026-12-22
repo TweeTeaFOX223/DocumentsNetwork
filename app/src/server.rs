@@ -59,7 +59,7 @@ pub struct App {
     pub write_token: Option<String>,
     /// 意味の近さの計算に使うモデル。`None`なら、`HYBRID`の検索はできない
     pub embedding: Option<Embedding>,
-    /// 起動時に取得する、実験用のデータの状態
+    /// 起動時に取得する、公開データの状態
     pub samples: Samples,
 }
 
@@ -494,7 +494,7 @@ async fn dataset_api(State(app): State<Arc<App>>, Query(query): Query<Collection
     }
 }
 
-/// 実験用のデータを取得している状態。`--samples`を付けずに起動した場合は空。
+/// 公開データを取得している状態。`--samples`を付けずに起動した場合は空。
 async fn samples_api(State(app): State<Arc<App>>) -> Response {
     Json(app.samples.progress()).into_response()
 }

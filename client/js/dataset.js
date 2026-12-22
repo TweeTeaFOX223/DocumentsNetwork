@@ -34,7 +34,7 @@ export async function renderDatasetInfo()
     } catch {
         return;
     }
-    renderSampleQueries(report.latinText);
+    renderSampleQueries(currentCollection, report.latinText);
     renderCollectionSelect();
     renderSamples();
     const number = (n) => n.toLocaleString("ja-JP");
@@ -150,7 +150,7 @@ async function renderCollectionSelect()
 
 const SAMPLE_INTERVAL = 1000;
 
-/* 起動時に取得している実験用のデータの状態を表示する。取得が終わるまで、くり返し確かめる */
+/* 起動時に取得している公開データの状態を表示する。取得が終わるまで、くり返し確かめる */
 async function renderSamples()
 {
     let samples;
@@ -172,7 +172,7 @@ async function renderSamples()
         await renderCollectionSelect();
     }
     const heading = document.createElement("p");
-    heading.textContent = "実験で使ったデータ";
+    heading.textContent = "自動で取得する公開データ";
     const items = document.createElement("ul");
     items.replaceChildren(...samples.map((sample) => {
         const item = document.createElement("li");
@@ -202,7 +202,7 @@ function sampleStatus(sample)
 {
     switch (sample.state) {
     case "waiting": return "取得の順番を待っています";
-    case "downloading": return `取得中 ${Math.floor(sample.received / sample.bytes * 100)}%（約${Math.ceil(sample.bytes / 1e6)}MB）`;
+    case "downloading": return `取得中 ${Math.min(100, Math.floor(sample.received / sample.bytes * 100))}%（約${Math.ceil(sample.bytes / 1e6)}MB）`;
     case "registering": return "登録中";
     case "ready": return `登録済み（検索対象の「${sample.name}」）`;
     default: return `登録できませんでした。${sample.message} アプリを起動し直すと、もう一度取得します。`;

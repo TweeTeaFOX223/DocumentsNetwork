@@ -303,7 +303,7 @@ test("文書の名前、本文、説明語に含まれるHTMLを実行しない"
     expect(await page.evaluate(() => "injected" in window)).toBe(false);
 });
 
-test("実験用のデータの取得の状態を表示し、終わると検索対象に加える", async ({ page }) => {
+test("公開データの取得の状態を表示し、終わると検索対象に加える", async ({ page }) => {
     const base = { page: "https://example.com/", license: "CC BY 4.0", bytes: 21_000_000, message: null };
     const faq = { ...base, name: "faq", title: "官公庁のFAQ" };
     const failed = { ...base, name: "arguana", title: "議論文", state: "failed", received: 0, message: "<b>接続できません</b>。" };
@@ -343,6 +343,20 @@ test("英語のデータでは、例の文章も英語になる", async ({ page,
         await expect(page.locator("[data-sample]")).toHaveText(["ゆるキャラ", "クルマ", "スイーツ", "英語"]);
     } finally {
         await request.delete(`/api/v1/collections/${name}`);
+    }
+});
+
+test("長文の公開データでは、内容に合う例を表示する", async ({ page, request }) => {
+    const documents = Array.from({ length: 12 }, (_, i) => ({ name: `V01N01-${i}`, text: i % 2 ? `対訳コーパスを使って翻訳のモデルを学習する。${i}` : `画像を分類する。${"精度".repeat(i)}` }));
+    expect((await request.put("/api/v1/collections/jnlp", { data: { documents } })).ok()).toBe(true);
+    try {
+        await page.goto("/?collection=jnlp");
+        await expect(page.locator("[data-sample]")).toHaveText(["機械翻訳", "対話システム", "固有表現抽出", "自動要約"]);
+        await page.click('[data-sample="機械翻訳"]');
+        await expect(page.locator("#query-source")).toContainText("サンプル_機械翻訳");
+        await generate(page);
+    } finally {
+        await request.delete("/api/v1/collections/jnlp");
     }
 });
 
