@@ -112,7 +112,7 @@ function renderDebugPanel()
         : "(まだありません)";
     const latestMetrics = latest ? getVisualizationQualityMetrics(latest.response) : null;
     const overlapRemovedNote = latest?.request?.removeOverlaps
-        ? `<div class="quality-panel-note is-warning">このグラフは、配置後にノードの重なりを取り除いています（論文外の処理）。on はほぼ0になるため、配置方法どうしの比較には、取り除かない結果を使ってください。</div>`
+        ? `<div class="quality-panel-note is-warning">このグラフは、配置後にノードの重なりを取り除いています（論文外の処理）。on はほぼ0になるため、配置方法同士の比較には、取り除かない結果を使ってください。</div>`
         : "";
     const aspectNote = latest?.request?.keepAspect
         ? `<div class="quality-panel-note is-warning">このグラフは、配置の縦横比を保って描いています（論文外の処理）。cv とストレスは、縦と横を別々に広げる論文の描き方より小さくなりやすいため、論文の方法の結果とは直接比べられません。</div>`

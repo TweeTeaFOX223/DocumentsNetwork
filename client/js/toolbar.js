@@ -44,7 +44,7 @@ export function generateColorControl()
                             <input id="category-saturation-slider" type="range" min="40" max="200" aria-label="分類色の鮮やかさ" value="${store.categorySaturationPercent}">
                             <span id="category-saturation-value">${store.categorySaturationPercent}%</span>
                         </div>
-                        <p class="option-note">100%から変えると、色どうしを見分けにくくなることがあります。</p>
+                        <p class="option-note">100%から変えると、色同士を見分けにくくなることがあります。</p>
                     </fieldset>
                 </div>
             </details>

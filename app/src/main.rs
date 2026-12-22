@@ -40,7 +40,7 @@ struct Args {
     /// static-embedding-japaneseのtokenizer.jsonとmodel.safetensorsを置く
     #[arg(long, value_name = "DIR")]
     embedding: Option<PathBuf>,
-    /// 待ち受けるアドレス。他のPCからも使う場合は0.0.0.0を指定する
+    /// 待ち受けるアドレス。ほかのPCからも使う場合は0.0.0.0を指定する
     #[arg(long, default_value = "127.0.0.1")]
     host: String,
     /// 待ち受けるポート番号
