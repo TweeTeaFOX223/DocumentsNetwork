@@ -51,13 +51,7 @@
                     <button type="button" id="open-query-file" class="sub-button">ファイルを読み込む</button>
                     <input type="file" id="query-file" accept=".csv,.txt,text/csv,text/plain" hidden>
                 </div>
-                <div class="query-actions" role="group" aria-label="サンプルの文章">
-                    <span>例:</span>
-                        <button type="button" class="sub-button" data-sample="ゆるキャラ">ゆるキャラ</button>
-                        <button type="button" class="sub-button" data-sample="クルマ">クルマ</button>
-                        <button type="button" class="sub-button" data-sample="スイーツ">スイーツ</button>
-                        <button type="button" class="sub-button" data-sample="英語">英語</button>
-                </div>
+                <div id="sample-queries" class="query-actions" role="group" aria-label="サンプルの文章"></div>
                 <button id="generate-button" class="button is-primary generate-button" type="submit">グラフを生成</button>
                 <span id="generation-status" class="generation-status" role="status"></span>
                 <p id="generation-stale" class="generation-stale" role="status" hidden></p>

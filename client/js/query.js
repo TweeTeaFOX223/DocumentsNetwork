@@ -9,12 +9,18 @@ import { currentCollection, store } from "./store.js";
 let loadedQuery = null;
 
 export const maxTrailLength = 10;
-// 入力欄の「例」のボタンで読み込む文章。0_query のサンプルと同じ内容
-const sampleQueries = {
+// 入力欄の「例」のボタンで読み込む文章。日本語は 0_query のサンプルと同じ内容
+const japaneseSamples = {
     "ゆるキャラ": "心を優しく癒すゆるキャラたち。ドアラ、ひこにゃん、せんとくんなどなど、そのクオリティの如何に関わらず、なぜか「大ブレイク」してしまうところもゆるキャラの魅力。",
     "クルマ": "車は、内燃機関や電動モーターで動く自動車のことを指します。交通手段として広く利用され、日常生活やビジネスに欠かせないものとなっています。車にはセダン、SUV、トラック、スポーツカーなどさまざまな種類があり、用途や好みに応じて選ぶことができます。近年では、環境に配慮したハイブリッド車や電気自動車（EV）の普及が進んでいます。車のメンテナンスは安全運転のために重要で、定期的な点検やオイル交換、タイヤのチェックが必要です。",
     "スイーツ": "スイーツは甘い食べ物やデザートのことを指します。ケーキ、クッキー、アイスクリーム、チョコレート、プリン、和菓子など、多種多様な種類があります。特に人気のスイーツには、チョコレートケーキやマカロン、タルトなどがあり、見た目も美しく味も楽しめるものが多いです。季節ごとの限定スイーツや、地域特有の名物スイーツもあり、旅行先での楽しみの一つとなっています。また、近年ではヘルシーなスイーツや、ヴィーガンスイーツなども注目されています。",
     "英語": "英語は世界中で最も広く使用されている言語の一つであり、ビジネス、科学、技術、エンターテイメントなど多くの分野で重要な役割を果たしています。英語を学ぶことで、異なる文化や考え方に触れ、グローバルなコミュニケーションが可能になります。また、英語の豊富な語彙と多様な表現力は、自己表現や情報伝達において大いに役立ちます。"
+};
+const englishSamples = {
+    "Nuclear power": "Nuclear power plants generate large amounts of electricity without emitting carbon dioxide. However, radioactive waste stays dangerous for thousands of years, and accidents such as Chernobyl and Fukushima show that the risks can never be removed completely. Governments should invest in renewable energy such as wind and solar power instead.",
+    "Video games": "Many parents worry that violent video games make children more aggressive. Critics want stricter age limits and a ban on the most violent games, while supporters argue that players can tell the difference between fantasy and real violence.",
+    "Education": "University education is becoming more expensive every year. Some people believe that tuition should be free for all students, because society benefits from skilled graduates. Others argue that students should pay their own fees, since they will earn higher salaries in the future.",
+    "Vegetarian": "Eating less meat is good for both our health and the environment. Raising animals for food uses a great deal of land and water, produces greenhouse gases, and causes animals to suffer. People can get enough protein from beans, nuts and vegetables."
 };
 
 /* 入力欄の改行はLFにそろえられるため、比較のときだけ同じ形に直す関数 */
@@ -143,8 +149,23 @@ function resetWordWeights()
     renderWordWeights();
 }
 
+/* 「例」のボタンを、検索対象のデータの言語に合わせて並べる関数 */
+export function renderSampleQueries(isEnglish)
+{
+    const samples = isEnglish ? englishSamples : japaneseSamples;
+    document.querySelector("#sample-queries").replaceChildren(createTextElement("span", "", "例:"),
+        ...Object.entries(samples).map(([name, text]) => {
+            const button = createTextElement("button", "sub-button", name);
+            button.type = "button";
+            button.dataset.sample = name;
+            button.addEventListener("click", () => loadQuery({ name: `サンプル_${name}`, text }));
+            return button;
+        }));
+}
+
 export function setupQueryForm()
 {
+    renderSampleQueries(false);
     const form = document.querySelector(boxFormId);
     const fileInput = find("#query-file", HTMLInputElement, form);
 
@@ -167,11 +188,6 @@ export function setupQueryForm()
     fileInput.addEventListener("change", () => {
         if (fileInput.files.length > 0) loadQueryFile(fileInput.files[0]);
         fileInput.value = ""; // 同じファイルをもう一度選べるようにする
-    });
-    form.querySelectorAll("[data-sample]").forEach((button) => {
-        button.addEventListener("click", () => {
-            loadQuery({ name: `サンプル_${button.dataset.sample}`, text: sampleQueries[button.dataset.sample] });
-        });
     });
 
     const hasFiles = (event) => event.dataTransfer?.types.includes("Files");

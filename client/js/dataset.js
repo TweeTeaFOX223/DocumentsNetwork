@@ -1,6 +1,7 @@
 // 検索対象のデータの概要
 import { find } from "./dom.js";
 import { setGenerationStatus } from "./generation.js";
+import { renderSampleQueries } from "./query.js";
 import { currentCollection } from "./store.js";
 
 /* 読み込んだデータの概要と、検証の警告を表示する */
@@ -33,6 +34,7 @@ export async function renderDatasetInfo()
     } catch {
         return;
     }
+    renderSampleQueries(report.latinText);
     renderCollectionSelect();
     renderSamples();
     const number = (n) => n.toLocaleString("ja-JP");

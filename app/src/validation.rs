@@ -39,6 +39,8 @@ pub struct Report {
     pub generated: bool,
     /// `wakachi.txt`の単語のうち、内蔵の解析器でも同じ単語になった割合(最大200文書で計算)
     pub agreement: Option<f64>,
+    /// ほとんどの文書が、日本語の文字を含まない英字の文章かどうか。画面の例文の言語を選ぶのに使う
+    pub latin_text: bool,
     /// データに含まれる分類と文書数(多い順)。データが分類を持たなければ空
     pub categories: Vec<Category>,
     /// 読み込みと検証にかかった秒数
@@ -236,6 +238,7 @@ pub fn inspect(
         generated,
         agreement,
         categories,
+        latin_text: is_latin(&source.texts),
         seconds: 0.0,
         warnings,
     })
@@ -324,6 +327,20 @@ pub fn thousands(n: usize) -> String {
 /// 画面に表示する分類の数
 const SHOWN_CATEGORIES: usize = 10;
 
+/// 日本語の文字を含まない英字の文書が、空でない文書の95%以上あるかどうか。
+/// 一部に日本語が混ざる英語のデータも、英語として扱う。
+fn is_latin(texts: &[String]) -> bool {
+    let is_japanese = |c: char| {
+        matches!(c, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{ff66}'..='\u{ff9f}')
+    };
+    let (mut latin, mut total) = (0, 0);
+    for text in texts.iter().filter(|text| !text.trim().is_empty()) {
+        total += 1;
+        latin += usize::from(!text.contains(is_japanese) && text.contains(|c: char| c.is_ascii_alphabetic()));
+    }
+    total > 0 && latin * 100 >= total * 95
+}
+
 impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "形式: {}", self.format_label)?;
@@ -391,6 +408,20 @@ mod tests {
             wakachi: None,
             warnings: Vec::new(),
         }
+    }
+
+    #[test]
+    fn 英字だけの文書がほとんどなら英語のデータとみなす() {
+        let texts = |english: usize, japanese: usize| -> Vec<String> {
+            let mut texts = vec!["Dogs run in the park.".to_owned(); english];
+            texts.extend(vec!["iPhoneが発売された".to_owned(); japanese]);
+            texts.push(" ".to_owned());
+            texts
+        };
+        for (english, japanese, expected) in [(1, 0, true), (95, 5, true), (94, 6, false), (0, 3, false), (0, 0, false)] {
+            assert_eq!(is_latin(&texts(english, japanese)), expected, "{english}, {japanese}");
+        }
+        assert!(!is_latin(&["2026 !!".to_owned()]), "英字がない");
     }
 
     fn run(source: &Source, supplied: Option<&[&str]>) -> Report {

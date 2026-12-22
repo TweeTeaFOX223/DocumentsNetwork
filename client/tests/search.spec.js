@@ -328,6 +328,24 @@ test("実験用のデータの取得の状態を表示し、終わると検索�
     await expect(page.locator("#collection-select option[value=faq]")).toHaveText("faq 22,794件");
 });
 
+test("英語のデータでは、例の文章も英語になる", async ({ page, request }) => {
+    const name = "ui-test-english";
+    const documents = Array.from({ length: 12 }, (_, i) => ({ name: `text${i}`, text: `Nuclear power plants generate electricity ${"and waste ".repeat(i)}` }));
+    expect((await request.put(`/api/v1/collections/${name}`, { data: { documents } })).ok()).toBe(true);
+    try {
+        await page.goto(`/?collection=${name}`);
+        await expect(page.locator("[data-sample]")).toHaveText(["Nuclear power", "Video games", "Education", "Vegetarian"]);
+        await page.click('[data-sample="Nuclear power"]');
+        await expect(page.locator("#query-source")).toContainText("サンプル_Nuclear power");
+        await generate(page);
+        await page.goto("/");
+        await expect(page.locator("#dataset-summary")).toHaveText("データ 7,368件");
+        await expect(page.locator("[data-sample]")).toHaveText(["ゆるキャラ", "クルマ", "スイーツ", "英語"]);
+    } finally {
+        await request.delete(`/api/v1/collections/${name}`);
+    }
+});
+
 test("データを追加していなくても、検索対象の欄と追加の方法を表示する", async ({ page }) => {
     await page.goto("/");
     await page.click("#dataset-info summary");

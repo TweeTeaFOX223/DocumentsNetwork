@@ -172,6 +172,8 @@ fn read_report(directory: &Path, stamp: Option<Stamp>) -> Option<Value> {
     let mut report: Value = serde_json::from_slice(&std::fs::read(directory.join(REPORT)).ok()?).ok()?;
     let recorded: Stamp = serde_json::from_value(report.as_object_mut()?.remove(STAMP)?).ok()?;
     report.get("documents")?.as_u64()?;
+    // 前の版で保存した概要にはない項目。作り直して加える
+    report.get("latinText")?.as_bool()?;
     (Some(recorded) == stamp).then_some(report)
 }
 
@@ -713,6 +715,13 @@ mod tests {
         assert_eq!(reopened.summary("manual").unwrap().documents, 2);
         let directory = store.join("manual");
         assert!(read_report(&directory, Stamp::of(&directory)).is_some());
+
+        // 前の版で保存した、latinTextのない概要も作り直す
+        let path = directory.join(REPORT);
+        let mut old: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        old.as_object_mut().unwrap().remove("latinText").unwrap();
+        std::fs::write(&path, old.to_string()).unwrap();
+        assert!(read_report(&directory, Stamp::of(&directory)).is_none());
 
         // 読み込めないCSVは飛ばす
         std::fs::create_dir_all(store.join("broken")).unwrap();
