@@ -19,7 +19,7 @@ use crate::rng::Rng;
 use crate::search::{Index, Options, Ranking, SearchResult, Vector};
 use crate::semantic::Semantic;
 use crate::server::{App, Conditions};
-use crate::split::{self, Splitter, Topic, Unit};
+use crate::split::{self, Method, Splitter, Topic, Unit};
 
 /// 図に入れる文書の数。論文と同じく、クエリ文書も数える
 const NODES: usize = 100;
@@ -54,6 +54,8 @@ pub enum Kind {
     Reading,
     /// 話題の分け方の正確さ(10.5)
     Split,
+    /// 先行研究の分け方との比較(10.7)
+    Methods,
     /// 配置方法(2.2、3.1、4.1、4.5、4.7)
     Layout,
     /// 図を壊したときの、指標の変化(3.4)
@@ -179,7 +181,7 @@ pub fn run(app: &App, collection: &Collection, request: &Request) -> Result<Repl
     let size = match request.kind {
         Kind::Reading => request.topics,
         // 1つの話題に1件、2〜3個の話題に最大3件
-        Kind::Split => 4,
+        Kind::Split | Kind::Methods => 4,
         _ => 1,
     };
     let order = split::shuffled(dataset.index.len(), request.seed);
@@ -224,6 +226,18 @@ fn columns(app: &App, request: &Request) -> (Vec<&'static str>, Vec<Metric>, Opt
                 percent("話題の数が正しい（話題1個）", HIGH),
             ],
             None,
+        ),
+        Kind::Methods => (
+            METHODS.iter().map(|&(name, _)| name).collect(),
+            vec![
+                percent("3文まで：区切りの一致率（話題2〜3個）", HIGH),
+                percent("3文まで：話題の数が正しい（話題2〜3個）", HIGH),
+                percent("3文まで：話題の数が正しい（話題1個）", HIGH),
+                percent("60文まで：区切りの一致率（話題2〜3個）", HIGH),
+                percent("60文まで：話題の数が正しい（話題2〜3個）", HIGH),
+                percent("60文まで：話題の数が正しい（話題1個）", HIGH),
+            ],
+            Some(0),
         ),
         Kind::Layout => {
             let mut metrics = QUALITY.to_vec();
@@ -293,6 +307,15 @@ const READINGS: [&str; 11] = [
     "話題ごとに検索",
     "話題ごとに検索＋「似た文書」ボタン",
     "参考：正しい区切りで検索＋ボタン",
+];
+
+/// 比べる分け方。最初の行を、差を求める基準にする。
+const METHODS: [(&str, Method); 5] = [
+    ("検索結果にもとづく話題分割", Method::Results),
+    ("単語の近さ（同じ式）", Method::Words),
+    ("隣の文との検索結果の重なり", Method::Overlap),
+    ("阿部ほかの方法（基準を自動で決める）", Method::Related),
+    ("阿部ほかの方法（論文の設定）", Method::RelatedFixed),
 ];
 
 const SPLIT_LENGTHS: [(&str, usize); 4] =
@@ -413,6 +436,7 @@ impl Context<'_> {
         match self.request.kind {
             Kind::Reading => self.reading(set),
             Kind::Split => self.split(set, number).map(Some),
+            Kind::Methods => self.methods(set, number).map(Some),
             Kind::Layout => Ok(self.layout(set[0])),
             Kind::Damage => Ok(self.damage(set[0], number)),
             Kind::Stability => Ok(self.stability(set[0])),
@@ -459,7 +483,7 @@ impl Context<'_> {
             .collect();
         let owners: Vec<usize> = sources.iter().enumerate().flat_map(|(i, units)| vec![i; units.len()]).collect();
         let units: Vec<Unit> = sources.into_iter().flatten().collect();
-        let blocks = self.splitter.assign(self.dataset, &self.app.tokenizer, &units, set)?;
+        let blocks = self.splitter.assign(self.dataset, &self.app.tokenizer, Method::Results, &units, set)?;
 
         let options = Options { blend_similarity: true, ..Options::default() };
         let limit = NODES + 1 + set.len();
@@ -586,26 +610,37 @@ impl Context<'_> {
         order
     }
 
-    fn split(&self, set: &[usize], number: usize) -> Result<Table, String> {
-        let several = &set[1..3 + number % 2];
-        let mut table = Vec::new();
-        for (_, length) in SPLIT_LENGTHS {
-            let mut row = Vec::new();
-            for sources in [several, &set[..1]] {
-                let mut units = Vec::new();
-                let mut owners = Vec::new();
-                for (owner, &document) in sources.iter().enumerate() {
-                    units.extend(split::leading_units(&self.dataset.texts[document], &self.app.tokenizer, length)?);
-                    owners.resize(units.len(), owner);
-                }
-                let blocks = self.splitter.assign(self.dataset, &self.app.tokenizer, &units, sources)?;
-                let count = blocks.last().map_or(0, |last| last + 1);
-                row.push(Some(split::agreement(&blocks, &owners)));
-                row.push(Some(f64::from(count == sources.len())));
-            }
-            table.push(row);
+    /// 文書の先頭から`length`文までをつなぎ、元の文書の境目を当てる。区切りの一致率と、話題の数が正しいかどうか。
+    fn accuracy(&self, method: Method, sources: &[usize], length: usize) -> Result<[Option<f64>; 2], String> {
+        let mut units = Vec::new();
+        let mut owners = Vec::new();
+        for (owner, &document) in sources.iter().enumerate() {
+            units.extend(split::leading_units(&self.dataset.texts[document], &self.app.tokenizer, length)?);
+            owners.resize(units.len(), owner);
         }
-        Ok(table)
+        let blocks = self.splitter.assign(self.dataset, &self.app.tokenizer, method, &units, sources)?;
+        let count = blocks.last().map_or(0, |last| last + 1);
+        Ok([Some(split::agreement(&blocks, &owners)), Some(f64::from(count == sources.len()))])
+    }
+
+    fn split(&self, set: &[usize], number: usize) -> Result<Table, String> {
+        let row = |&(_, length): &(&str, usize)| -> Result<Vec<Option<f64>>, String> {
+            let several = self.accuracy(Method::Results, &set[1..3 + number % 2], length)?;
+            Ok([several, self.accuracy(Method::Results, &set[..1], length)?].concat())
+        };
+        SPLIT_LENGTHS.iter().map(row).collect()
+    }
+
+    fn methods(&self, set: &[usize], number: usize) -> Result<Table, String> {
+        let row = |&(_, method): &(&str, Method)| -> Result<Vec<Option<f64>>, String> {
+            let mut row = Vec::new();
+            for length in [SPLIT_LENGTHS[0].1, MAX_UNITS] {
+                row.extend(self.accuracy(method, &set[1..3 + number % 2], length)?);
+                row.push(self.accuracy(method, &set[..1], length)?[1]);
+            }
+            Ok(row)
+        };
+        METHODS.iter().map(row).collect()
     }
 
     fn layout(&self, document: usize) -> Option<Table> {

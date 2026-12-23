@@ -54,7 +54,7 @@ test("実験の種類ごとに、結果の表を表示する", async ({ page }) 
     // cvが最も良いのは、ばねモデル法
     await expect(tables.nth(1).locator("tbody tr").nth(3).locator("td").nth(6)).toHaveText("100.0%");
 
-    for (const [kind, rows] of /** @type {[string, number][]} */ ([["split", 4], ["damage", 5], ["stability", 6], ["links", 4], ["keywords", 3], ["search", 2], ["concentration", 2]])) {
+    for (const [kind, rows] of /** @type {[string, number][]} */ ([["split", 4], ["methods", 5], ["damage", 5], ["stability", 6], ["links", 4], ["keywords", 3], ["search", 2], ["concentration", 2]])) {
         await page.selectOption("#trial-kind", kind);
         await page.click("#run-trial");
         await expect(tables).toHaveCount(1);

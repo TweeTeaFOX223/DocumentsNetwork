@@ -79,6 +79,13 @@ async fn 多数のクエリで方法を比べる() {
     let split = run(json!({ "kind": "split", "count": 20 })).await;
     assert!(all(means(&split, "区切りの一致率（話題2〜3個）", Value::Null)).iter().all(|&v| v > 0.8));
 
+    // 話題分割は、隣の文だけを比べる先行研究の分け方より正確
+    let methods = run(json!({ "kind": "methods", "count": 40 })).await;
+    for length in ["3文まで：区切りの一致率", "60文まで：区切りの一致率"] {
+        let agreement = all(means(&methods, length, Value::Null));
+        assert!(agreement[2..].iter().all(|&v| v < agreement[0]), "{length} {agreement:?}");
+    }
+
     // 論文の4つの方法では、cvはばねモデル法、近傍の保存率はクロスエントロピー法が最も良い
     let layout = run(json!({ "kind": "layout", "count": 8 })).await;
     let cv = all(means(&layout, "cv", Value::Null));
@@ -126,7 +133,7 @@ async fn 多数のクエリで方法を比べる() {
     assert!(words[0] < 20.0 && words[1] > 100.0);
 
     // 少しずつ計算しても、まとめて計算しても同じ値になる
-    for kind in ["damage", "keywords", "split"] {
+    for kind in ["damage", "keywords", "split", "methods"] {
         let whole = run(json!({ "kind": kind, "count": 4, "seed": 5 })).await;
         let mut parts = Vec::new();
         for offset in [0, 2] {

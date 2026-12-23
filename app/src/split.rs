@@ -7,10 +7,12 @@
 //! 罰則の大きさは、検索対象だけから決める。無作為に選んだ文書を1〜3件つなぎ、元の文書の境目を
 //! 最もよく当てる値を使う。人が付けた正解や分類は使わない。合う罰則は文章の長さによって変わるため、
 //! つなぐ文書は、分けたい文章と同じくらいの長さに切っておく。
+//!
+//! 「追加の検討」タブで比べるために、先行研究の考え方で分ける方法([`Method`])もここにある。
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use crate::dataset::Dataset;
 use crate::rng::Rng;
@@ -35,6 +37,70 @@ const PENALTIES: std::ops::RangeInclusive<usize> = 6..=200;
 /// 文書が少なく、罰則を決められないときの値
 const DEFAULT_PENALTY: f64 = 0.9;
 
+/// 阿部ほか(2007)の方法の設定。文ごとに使う検索語と関連語の合計、関連語を取り出す文書の数、
+/// 必要な検索語と文書の数。値は、どれもこの論文の設定と同じ
+const KEYWORDS: usize = 20;
+const RELATED_DOCUMENTS: usize = 30;
+const MIN_QUERY_WORDS: usize = 2;
+const MIN_RELATED_DOCUMENTS: usize = 5;
+/// これより多くの割合の文書に出る単語は、検索語と関連語に使わない。論文では、不要語の辞書を手で作っている
+const COMMON_WORD: f64 = 0.1;
+
+/// 文章の分け方。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Method {
+    /// 検索結果にもとづく話題分割。「話題ごとに分けて検索する」で使う
+    Results,
+    /// 検索結果の代わりに、文の単語のTF-IDFベクトルを使う。式と最適化は`Results`と同じで、
+    /// 単語のベクトルの和の長さを使う既存の方法(textsplitなど)に当たる
+    Words,
+    /// 隣の文と検索結果の重なりが少ない所で区切る(米国特許11,526,576号の考え方)
+    Overlap,
+    /// 文ごとの検索結果によく出る単語を加え、隣の文と共通する単語が少ない所で区切る(阿部ほか 2007)。
+    /// 区切る基準は、ほかの方法と同じ手順で決める
+    Related,
+    /// `Related`のうち、共通する単語が1つもない所で区切るもの(論文の設定)
+    RelatedFixed,
+}
+
+impl Method {
+    /// 罰則か、区切る基準の候補。
+    fn candidates(self) -> Vec<f64> {
+        match self {
+            Self::Results | Self::Words => PENALTIES.map(|i| i as f64 * PENALTY_STEP).collect(),
+            Self::Overlap => (0..=100).map(|i| f64::from(i) * 0.01).collect(),
+            Self::Related => (0..=KEYWORDS).map(|i| i as f64).collect(),
+            Self::RelatedFixed => vec![1.0],
+        }
+    }
+}
+
+/// 文のつながりの強さ。
+enum Ties {
+    /// すべての文の組の類似度
+    All(Vec<Vec<f64>>),
+    /// 文と、その次の文のつながり
+    Next(Vec<f64>),
+}
+
+impl Ties {
+    /// 文ごとの話題の番号。`threshold`は、`All`では罰則、`Next`では区切る基準。
+    fn cut(&self, threshold: f64) -> Vec<usize> {
+        match self {
+            Self::All(similarities) => partition(similarities, threshold),
+            Self::Next(ties) => {
+                let mut block = 0;
+                std::iter::once(0)
+                    .chain(ties.iter().map(|&tie| {
+                        block += usize::from(tie < threshold);
+                        block
+                    }))
+                    .collect()
+            }
+        }
+    }
+}
+
 /// 1つの話題。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Topic {
@@ -56,8 +122,10 @@ pub struct Splitter {
     /// 単語ごとの、その単語を持つ文書と重み
     postings: Vec<Vec<(u32, f32)>>,
     documents: usize,
-    /// 文章の長さごとの罰則。最初に使うときに計算する
-    penalties: Mutex<HashMap<usize, f64>>,
+    /// 分け方と文章の長さごとの罰則。最初に使うときに計算する
+    penalties: Mutex<HashMap<(Method, usize), f64>>,
+    /// 単語ごとの、検索語と関連語に使えるかどうか。`Method::Related`だけで使う
+    keywords: OnceLock<Vec<bool>>,
 }
 
 impl Splitter {
@@ -71,19 +139,28 @@ impl Splitter {
         }
         // 全文書に出る単語は重みが0のため、`postings`では空になる
         let idf = postings.iter().map(|p| if p.is_empty() { 0.0 } else { (documents as f64 / p.len() as f64).ln() });
-        Self { idf: idf.collect(), postings, documents, penalties: Mutex::default() }
+        Self { idf: idf.collect(), postings, documents, penalties: Mutex::default(), keywords: OnceLock::new() }
     }
 
     /// 文が`length`個の文章に合う罰則。計算には、最大で1秒ほどかかる。
-    fn penalty(&self, dataset: &Dataset, tokenizer: &Tokenizer, length: usize) -> Result<f64, String> {
+    fn penalty(
+        &self,
+        dataset: &Dataset,
+        tokenizer: &Tokenizer,
+        method: Method,
+        length: usize,
+    ) -> Result<f64, String> {
+        if let [only] = method.candidates()[..] {
+            return Ok(only);
+        }
         let length = LENGTHS.into_iter().find(|&l| l >= length).unwrap_or(LENGTHS[LENGTHS.len() - 1]);
         // 同じ計算を同時に始めないように、終わるまで持っておく
         let mut penalties = self.penalties.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(&penalty) = penalties.get(&length) {
+        if let Some(&penalty) = penalties.get(&(method, length)) {
             return Ok(penalty);
         }
-        let penalty = self.calibrate(dataset, tokenizer, length)?;
-        penalties.insert(length, penalty);
+        let penalty = self.calibrate(dataset, tokenizer, method, length)?;
+        penalties.insert((method, length), penalty);
         Ok(penalty)
     }
 
@@ -96,7 +173,7 @@ impl Splitter {
         exclude: Option<usize>,
     ) -> Result<Vec<Topic>, String> {
         let units = units(text, tokenizer, MAX_UNITS)?;
-        let blocks = self.assign(dataset, tokenizer, &units, exclude.as_slice())?;
+        let blocks = self.assign(dataset, tokenizer, Method::Results, &units, exclude.as_slice())?;
         let mut topics: Vec<Topic> = Vec::new();
         for (i, (unit, block)) in units.iter().zip(&blocks).enumerate() {
             if i == 0 || *block != blocks[i - 1] {
@@ -119,11 +196,94 @@ impl Splitter {
         &self,
         dataset: &Dataset,
         tokenizer: &Tokenizer,
+        method: Method,
         units: &[Unit],
         exclude: &[usize],
     ) -> Result<Vec<usize>, String> {
-        let penalty = if units.len() > 1 { self.penalty(dataset, tokenizer, units.len())? } else { 0.0 };
-        Ok(partition(&self.similarities(&dataset.index, units, exclude), penalty))
+        if units.len() < 2 {
+            return Ok(vec![0; units.len()]);
+        }
+        let penalty = self.penalty(dataset, tokenizer, method, units.len())?;
+        Ok(self.ties(&dataset.index, tokenizer, method, units, exclude).cut(penalty))
+    }
+
+    fn ties(&self, index: &Index, tokenizer: &Tokenizer, method: Method, units: &[Unit], exclude: &[usize]) -> Ties {
+        let results = || units.iter().map(|unit| self.results(index, &unit.words, exclude)).collect::<Vec<_>>();
+        match method {
+            Method::Results => Ties::All(similarities(&results(), self.documents)),
+            Method::Words => {
+                let words: Vec<Vector> = units.iter().map(|unit| self.weights(index, &unit.words)).collect();
+                Ties::All(similarities(&words, self.idf.len()))
+            }
+            Method::Overlap => {
+                let similarities = similarities(&results(), self.documents);
+                Ties::Next((1..units.len()).map(|i| similarities[i - 1][i]).collect())
+            }
+            Method::Related | Method::RelatedFixed => {
+                let keywords: Vec<Vec<u32>> =
+                    units.iter().map(|unit| self.related(index, tokenizer, &unit.words, exclude)).collect();
+                // 検索語のない文は、前後の文を比べるときに飛ばし、前の話題に入れる
+                let mut last = &keywords[0];
+                let next = keywords[1..].iter().map(|own| {
+                    if own.is_empty() || last.is_empty() {
+                        last = if own.is_empty() { last } else { own };
+                        return f64::INFINITY;
+                    }
+                    let common = own.iter().filter(|term| last.contains(term)).count();
+                    last = own;
+                    common as f64
+                });
+                Ties::Next(next.collect())
+            }
+        }
+    }
+
+    /// 文の単語の、ノルム1のTF-IDFベクトル。検索対象にない単語は使わない。
+    fn weights(&self, index: &Index, words: &[String]) -> Vector {
+        let mut counts: HashMap<u32, f64> = HashMap::new();
+        for term in words.iter().filter_map(|word| index.term(word)) {
+            *counts.entry(term).or_default() += self.idf[term as usize];
+        }
+        let mut weights: Vector = counts.into_iter().filter(|&(_, weight)| weight > 0.0).collect();
+        weights.sort_unstable_by_key(|&(term, _)| term);
+        let norm = weights.iter().map(|(_, weight)| weight * weight).sum::<f64>().sqrt();
+        weights.iter_mut().for_each(|(_, weight)| *weight /= norm);
+        weights
+    }
+
+    /// 文の検索語と、その検索結果によく出る関連語。検索語が足りなければ空にする。
+    fn related(&self, index: &Index, tokenizer: &Tokenizer, words: &[String], exclude: &[usize]) -> Vec<u32> {
+        let is_keyword = self.keywords.get_or_init(|| {
+            let limit = (self.documents as f64 * COMMON_WORD).max(1.0);
+            let words = index.words().iter().zip(&self.postings);
+            words.map(|(word, p)| !p.is_empty() && p.len() as f64 <= limit && tokenizer.is_topic_word(word)).collect()
+        });
+        let mut keywords: Vec<u32> = Vec::new();
+        for term in words.iter().filter_map(|word| index.term(word)).filter(|&term| is_keyword[term as usize]) {
+            if !keywords.contains(&term) {
+                keywords.push(term);
+            }
+        }
+        if keywords.len() < MIN_QUERY_WORDS {
+            return Vec::new();
+        }
+        let scores = self.scores(&keywords.iter().map(|&term| (term, 1.0)).collect(), exclude);
+        let found = top(scores, RELATED_DOCUMENTS);
+        if found.len() >= MIN_RELATED_DOCUMENTS && keywords.len() < KEYWORDS {
+            let mut frequency: HashMap<u32, usize> = HashMap::new();
+            for &(document, _) in &found {
+                for &(term, _) in &index.counts()[document as usize] {
+                    if is_keyword[term as usize] && !keywords.contains(&term) {
+                        *frequency.entry(term).or_default() += 1;
+                    }
+                }
+            }
+            let mut frequency: Vec<(u32, usize)> = frequency.into_iter().collect();
+            frequency.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+            keywords.extend(frequency.into_iter().map(|(term, _)| term).take(KEYWORDS - keywords.len()));
+        }
+        keywords.truncate(KEYWORDS);
+        keywords
     }
 
     /// 単語の出現回数で表した文章と、すべての文書の類似度。順位はコサイン類似度と同じ。
@@ -149,40 +309,20 @@ impl Splitter {
         for term in words.iter().filter_map(|word| index.term(word)) {
             *counts.entry(term).or_default() += 1.0;
         }
-        let scores = self.scores(&counts, exclude);
-        let mut best: Vector = (0..).zip(scores).filter(|&(_, score)| score > 0.0).collect();
-        if best.len() > RESULTS {
-            best.select_nth_unstable_by(RESULTS - 1, |a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-            best.truncate(RESULTS);
-        }
+        let mut best = top(self.scores(&counts, exclude), RESULTS);
         let norm = best.iter().map(|(_, score)| score * score).sum::<f64>().sqrt();
         best.iter_mut().for_each(|(_, score)| *score /= norm);
         best
     }
 
-    /// すべての文の組の、検索結果のコサイン類似度。
-    fn similarities(&self, index: &Index, units: &[Unit], exclude: &[usize]) -> Vec<Vec<f64>> {
-        let results: Vec<Vector> = units.iter().map(|unit| self.results(index, &unit.words, exclude)).collect();
-        let mut similarities = vec![vec![0.0; units.len()]; units.len()];
-        let mut dense = vec![0.0; self.documents];
-        for (i, result) in results.iter().enumerate() {
-            for &(document, value) in result {
-                dense[document as usize] = value;
-            }
-            for (k, other) in results.iter().enumerate().skip(i) {
-                let similarity = other.iter().map(|&(document, value)| dense[document as usize] * value).sum();
-                similarities[i][k] = similarity;
-                similarities[k][i] = similarity;
-            }
-            for &(document, _) in result {
-                dense[document as usize] = 0.0;
-            }
-        }
-        similarities
-    }
-
     /// 文書を1〜3件つないだ、文が`length`個以下の文章で、元の文書の境目を最もよく当てる罰則。
-    fn calibrate(&self, dataset: &Dataset, tokenizer: &Tokenizer, length: usize) -> Result<f64, String> {
+    fn calibrate(
+        &self,
+        dataset: &Dataset,
+        tokenizer: &Tokenizer,
+        method: Method,
+        length: usize,
+    ) -> Result<f64, String> {
         let pool = shuffled(dataset.texts.len(), 1);
         if pool.len() < 3 {
             return Ok(DEFAULT_PENALTY);
@@ -191,7 +331,7 @@ impl Splitter {
         let mut drawn = pool.iter().copied().cycle();
         let sets: Vec<Vec<usize>> =
             (1..=3).flat_map(|k| vec![k; CALIBRATION_SETS]).map(|k| drawn.by_ref().take(k).collect()).collect();
-        let penalties: Vec<f64> = PENALTIES.map(|i| i as f64 * PENALTY_STEP).collect();
+        let penalties = method.candidates();
         let measure = |set: &Vec<usize>| -> Result<Vec<f64>, String> {
             let mut all = Vec::new();
             let mut owners = Vec::new();
@@ -201,8 +341,8 @@ impl Splitter {
                 owners.resize(owners.len() + units.len(), owner);
                 all.extend(units);
             }
-            let similarities = self.similarities(&dataset.index, &all, set);
-            Ok(penalties.iter().map(|&penalty| agreement(&partition(&similarities, penalty), &owners)).collect())
+            let ties = self.ties(&dataset.index, tokenizer, method, &all, set);
+            Ok(penalties.iter().map(|&penalty| agreement(&ties.cut(penalty), &owners)).collect())
         };
 
         let next = AtomicUsize::new(0);
@@ -234,6 +374,36 @@ impl Splitter {
         }
         Ok(best.0)
     }
+}
+
+/// 点数の高い最大`limit`件の文書と点数。並ぶ順番は決まっていない。
+fn top(scores: Vec<f64>, limit: usize) -> Vector {
+    let mut best: Vector = (0..).zip(scores).filter(|&(_, score)| score > 0.0).collect();
+    if best.len() > limit {
+        best.select_nth_unstable_by(limit - 1, |a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        best.truncate(limit);
+    }
+    best
+}
+
+/// すべてのベクトルの組の内積。`size`は、ベクトルの番号の上限。
+fn similarities(vectors: &[Vector], size: usize) -> Vec<Vec<f64>> {
+    let mut similarities = vec![vec![0.0; vectors.len()]; vectors.len()];
+    let mut dense = vec![0.0; size];
+    for (i, vector) in vectors.iter().enumerate() {
+        for &(id, value) in vector {
+            dense[id as usize] = value;
+        }
+        for (k, other) in vectors.iter().enumerate().skip(i) {
+            let similarity = other.iter().map(|&(id, value)| dense[id as usize] * value).sum();
+            similarities[i][k] = similarity;
+            similarities[k][i] = similarity;
+        }
+        for &(id, _) in vector {
+            dense[id as usize] = 0.0;
+        }
+    }
+    similarities
 }
 
 /// 0から`count - 1`までを、種で決まる順に並べ替えたもの。
@@ -434,6 +604,14 @@ mod tests {
     }
 
     #[test]
+    fn 隣の文とのつながりが基準より弱い所で区切る() {
+        let ties = Ties::Next(vec![3.0, 0.0, f64::INFINITY, 1.0]);
+        assert_eq!(ties.cut(0.0), [0, 0, 0, 0, 0]);
+        assert_eq!(ties.cut(1.0), [0, 0, 1, 1, 1]);
+        assert_eq!(ties.cut(2.0), [0, 0, 1, 1, 2]);
+    }
+
+    #[test]
     fn 罰則が大きいほどまとまりが少なくなる() {
         // 前半の2つと後半の2つだけが似ている
         let same = |i: usize, k: usize| if i / 2 == k / 2 { 1.0 } else { 0.0 };
@@ -475,6 +653,37 @@ mod tests {
         assert!(split("", None).is_empty());
         // 検索対象にない単語だけでも、エラーにならない
         assert_eq!(split(&"未知の語と謎の語と別の語と他の語。".repeat(3), None).iter().map(|t| t.text.len()).sum::<usize>(), 17 * 3 * 3);
+    }
+
+    /// どの分け方も、単語がまったく違う話題を分け、同じ話題は分けない。
+    #[test]
+    fn 比べるための分け方も話題の境目で区切る() {
+        let tokenizer = Tokenizer::new().unwrap();
+        // 話題ごとに違う12語を使う。1つの話題の文書は6件で、全体の1割より少ない
+        let word = |topic: u8, i: usize| format!("{0}{0}{1}{1}", char::from(b'a' + topic), char::from(b'a' + (i % 12) as u8));
+        let story = |topic: u8, shift: usize| -> String {
+            (0..4).map(|s| (0..10).map(|i| word(topic, shift + s * 3 + i)).collect::<Vec<_>>().join(" ") + ". ").collect()
+        };
+        let texts: Vec<String> = (0..120).map(|i| story((i % 20) as u8, i / 20)).collect();
+        let words = tokenizer.wakachi_all(&texts).unwrap();
+        let dataset = Dataset {
+            names: texts.clone(),
+            index: Index::new(words.iter().map(String::as_str)),
+            texts,
+            categories: None,
+            generated: true,
+            report: Default::default(),
+        };
+        let splitter = Splitter::new(&dataset.index);
+        for method in [Method::Results, Method::Words, Method::Overlap, Method::Related, Method::RelatedFixed] {
+            let assign = |text: &str| {
+                let units = units(text, &tokenizer, MAX_UNITS).unwrap();
+                splitter.assign(&dataset, &tokenizer, method, &units, &[0]).unwrap()
+            };
+            assert_eq!(assign(&(story(3, 1) + &story(7, 2))), [0, 0, 0, 0, 1, 1, 1, 1], "{method:?}");
+            assert_eq!(assign(&story(3, 1)), [0, 0, 0, 0], "{method:?}");
+            assert!(assign("").is_empty());
+        }
     }
 
     #[test]
