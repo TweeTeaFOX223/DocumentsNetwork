@@ -15,6 +15,7 @@ import { store } from "./store.js";
 import { setupStudy } from "./study.js";
 import { setupTrial } from "./trial.js";
 import { generateColorControl } from "./toolbar.js";
+import { setupUsability } from "./usability.js";
 
 setupQueryForm();
 document.querySelector(boxFormId).addEventListener("submit", handleFormSubmit);
@@ -29,6 +30,7 @@ const hasPart = (selector) => document.querySelector(selector) !== null;
 if (hasPart("#run-layout-comparison")) setupComparison();
 if (hasPart("#run-trial")) setupTrial();
 if (hasPart("#run-study")) setupStudy();
+if (hasPart("#usability-trial")) setupUsability();
 setupExperiment();
 renderDatasetInfo();
 setupLogPanel();

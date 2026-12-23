@@ -1,0 +1,44 @@
+<div class="compare-panel">
+    <h3>人による比較</h3>
+    <p class="compare-note">同じ検索結果を3つの画面で使い比べ、正答率と時間を記録します。図が役に立つ作業があるかを、人の操作で確かめるための機能です。上に表示中の図と通信ログには影響しません。</p>
+    <ul class="compare-note usability-list">
+        <li><strong>一覧</strong>：検索結果を順位の順に並べた、普通の一覧</li>
+        <li><strong>色分けした一覧</strong>：似ている理由の単語で色分けし、「似た文書」ボタンを付けた一覧</li>
+        <li><strong>図</strong>：ネットワーク図（ばねモデル法、KNN）</li>
+    </ul>
+    <p class="compare-note">課題は2種類です。「見本と同じ話題の文書を3件選ぶ」では、データの分類が同じ文書を正解にします。「似ている理由として最も多い単語を選ぶ」では、件数が最も多い説明語を正解にします。1つ目の課題は、分類が話題を表すデータで使ってください。自動で取得する学術論文のデータは、分類が発表の年代なので向きません。分類のないデータでは、2つ目の課題だけになります。</p>
+    <div class="query-actions">
+        <button type="button" id="usability-trial" class="button is-primary">すぐに試す（6問）</button>
+        <span class="option-note">練習なしで、各画面の課題を1問ずつ解きます。記録は「お試し」として、本番と分けます。</span>
+    </div>
+    <details id="usability-settings">
+        <summary>本番の設定</summary>
+        <div class="study-fields">
+            <label for="usability-participant">参加者番号</label>
+            <input type="number" id="usability-participant" min="1" max="999" value="1">
+            <label for="usability-count">1画面・1課題の問題数</label>
+            <input type="number" id="usability-count" min="1" max="5" value="2">
+            <label for="usability-documents">検索件数</label>
+            <select id="usability-documents" class="ranking-select">
+                <option value="50">50件</option>
+                <option value="100" selected>100件</option>
+            </select>
+            <label for="usability-seed">乱数の種</label>
+            <input type="number" id="usability-seed" min="0" max="4294967295" value="1">
+        </div>
+        <p class="compare-note">画面を使う順番は、参加者番号で決まります（6通り）。順番の影響をそろえるため、参加者は6の倍数の人数にしてください。問題数、検索件数、乱数の種は、全員で同じにします。画面ごとに練習が1問あり、1問の制限時間は3分です。</p>
+        <div class="query-actions">
+            <button type="button" id="usability-start" class="button is-primary">本番を始める</button>
+        </div>
+    </details>
+    <p id="usability-status" class="generation-status" role="status"></p>
+</div>
+<section id="usability-result" class="compare-panel" aria-labelledby="usability-result-title" hidden></section>
+<dialog id="usability-dialog" class="usability-dialog" aria-labelledby="usability-title">
+    <header class="usability-header">
+        <h2 id="usability-title"></h2>
+        <span id="usability-progress"></span>
+        <button type="button" id="usability-quit" class="sub-button">中断</button>
+    </header>
+    <div id="usability-body" class="usability-body"></div>
+</dialog>

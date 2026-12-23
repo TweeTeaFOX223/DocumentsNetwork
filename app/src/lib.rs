@@ -14,6 +14,7 @@ pub mod semantic;
 pub mod server;
 pub mod split;
 pub mod study;
+pub mod task;
 pub mod tokenizer;
 pub mod topics;
 pub mod trial;

@@ -854,7 +854,7 @@ impl Context<'_> {
 }
 
 /// 文書ごとの分類。データに分類がなければ、地図と同じ規則でファイル名から推定する。
-fn categories(dataset: &Dataset) -> Vec<Option<usize>> {
+pub(crate) fn categories(dataset: &Dataset) -> Vec<Option<usize>> {
     if let Some(categories) = &dataset.categories {
         let mut numbers: HashMap<&str, usize> = HashMap::new();
         return categories

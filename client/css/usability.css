@@ -1,0 +1,342 @@
+/* 人による比較 */
+.usability-list {
+    padding-left: 1.4em;
+}
+#usability-settings .study-fields input {
+    width: 120px;
+    min-height: 30px;
+    padding: 3px 6px;
+    border: 1px solid var(--border-input);
+    border-radius: 6px;
+}
+.usability-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.usability-dialog {
+    width: 100vw;
+    max-width: none;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: var(--page);
+    color: var(--text-strong);
+}
+.usability-dialog[open] {
+    display: flex;
+    flex-direction: column;
+}
+.usability-header {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 16px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+}
+.usability-header h2 {
+    margin: 0;
+    font-size: 16px;
+}
+#usability-progress {
+    margin-right: auto;
+    color: var(--text-muted);
+}
+.usability-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+}
+.usability-card {
+    max-width: 640px;
+    margin: 6vh auto;
+    padding: 28px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    font-size: 15px;
+    line-height: 1.7;
+}
+.usability-card h3 {
+    font-size: 19px;
+    line-height: 1.5;
+}
+.usability-card p {
+    line-height: 1.7;
+}
+.usability-card textarea {
+    display: block;
+    width: 100%;
+    margin: 6px 0 18px 0;
+    padding: 8px;
+    border: 1px solid var(--border-input);
+    border-radius: 6px;
+    font: inherit;
+}
+.usability-scale {
+    margin: 0 0 20px 0;
+    padding: 0;
+    border: none;
+}
+.usability-scale legend {
+    padding: 0;
+    font-weight: 700;
+}
+.usability-radio {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-right: 14px;
+    padding: 6px 0;
+    cursor: pointer;
+}
+.usability-question {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 480px;
+}
+.usability-task {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    padding: 10px 16px;
+}
+.usability-task p {
+    margin: 0 auto 0 0;
+    font-size: 16px;
+    font-weight: 700;
+}
+.usability-main {
+    display: grid;
+    flex: 1 1 auto;
+    grid-template-columns: minmax(0, 13fr) minmax(0, 7fr);
+    gap: 12px;
+    min-height: 0;
+    padding: 0 16px;
+}
+.usability-tool,
+.usability-text {
+    min-height: 0;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+}
+.usability-tool {
+    display: flex;
+    flex-direction: column;
+}
+.usability-text {
+    padding: 12px 16px;
+}
+.usability-text-header {
+    position: sticky;
+    top: -12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 44px;
+    margin: -12px -16px 0 -16px;
+    padding: 6px 16px;
+    background: var(--surface);
+}
+.usability-text-header h3 {
+    margin: 0;
+    font-size: 16px;
+}
+.usability-text .doc-text {
+    margin: 4px 0 0 0;
+    font-size: 14px;
+    line-height: 1.8;
+    overflow-wrap: anywhere;
+}
+.usability-reason {
+    margin: 0;
+    color: var(--text-sub);
+    font-size: 13px;
+}
+.usability-legend {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    font-size: 13px;
+}
+.usability-filter {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    background: var(--hover);
+}
+.usability-items {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.usability-items li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-right: 8px;
+    border-bottom: 1px solid var(--border);
+}
+.usability-items .sub-button {
+    flex: 0 0 auto;
+}
+.usability-item {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    min-width: 0;
+    padding: 9px 8px;
+    border: none;
+    background: none;
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.4;
+    text-align: left;
+    cursor: pointer;
+}
+.usability-item:hover {
+    background: var(--hover);
+}
+.usability-item:focus-visible {
+    outline-offset: -2px;
+}
+.usability-item.is-open {
+    background: var(--selected);
+}
+.usability-item.is-picked {
+    box-shadow: inset 5px 0 0 var(--success);
+}
+.usability-rank {
+    flex: 0 0 38px;
+    color: var(--text-muted);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+.usability-item.is-sample .usability-rank {
+    color: var(--error);
+    font-weight: 700;
+}
+.usability-keyword {
+    flex: 0 0 8em;
+    margin-right: 8px;
+    overflow: hidden;
+    font-weight: 700;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.usability-snippet {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.usability-figure {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+.usability-figure svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+.usability-figure line {
+    stroke: var(--edge);
+    stroke-opacity: 0.5;
+    stroke-width: 1.5;
+}
+.usability-figure line.is-near {
+    stroke: var(--edge-active);
+    stroke-opacity: 1;
+    stroke-width: 2.5;
+}
+.usability-figure circle {
+    stroke: var(--text);
+    stroke-width: 1;
+    cursor: pointer;
+}
+.usability-figure circle.is-near {
+    stroke-width: 2.5;
+}
+.usability-figure circle.is-query,
+.usability-figure circle.is-sample {
+    stroke: var(--danger);
+    stroke-width: 3;
+}
+.usability-figure circle.is-picked {
+    stroke: var(--success);
+    stroke-width: 6;
+}
+.usability-figure circle.is-open {
+    stroke: #000000;
+    stroke-width: 5;
+}
+.usability-figure circle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+.usability-figure text {
+    fill: var(--error);
+    stroke: var(--surface);
+    stroke-width: 5;
+    paint-order: stroke;
+    font-size: 20px;
+    font-weight: 700;
+    pointer-events: none;
+}
+.usability-tooltip {
+    position: absolute;
+    z-index: 2;
+    width: 260px;
+    padding: 8px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    font-size: 13px;
+    line-height: 1.6;
+    white-space: pre-line;
+    pointer-events: none;
+}
+.usability-answer {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 12px 16px;
+}
+.usability-picked,
+.usability-choices {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    margin-right: auto;
+    font-size: 15px;
+}
+@media (max-width: 760px) {
+    .usability-main {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+    }
+}

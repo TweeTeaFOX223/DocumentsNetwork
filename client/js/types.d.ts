@@ -209,3 +209,57 @@ export interface Store {
     isGenerating: boolean;
     isRestoringConditions: boolean;
 }
+
+/** /api/taskの応答の1問。文書の番号は、クエリ文書を0とする、検索結果の順位 */
+export interface TaskQuestion {
+    nodes: {
+        document: number;
+        text: string;
+        keyword: string;
+        contributions: Contribution[];
+        similar: number[];
+        x: number;
+        y: number;
+        r: number;
+    }[];
+    edges: [number, number][];
+    legend: string[];
+    sample: number | null;
+    choices: string[];
+    answers: number[];
+}
+
+/** 「人による比較」の1問の記録 */
+export interface UsabilityAnswer {
+    condition: "list" | "colored" | "figure";
+    /** 何番目に使った画面か(1始まり) */
+    position: number;
+    kind: "topic" | "reason";
+    /** 課題ごとの問題の番号(1始まり) */
+    number: number;
+    /** クエリにした文書の、データ内の順番(1始まり) */
+    query: number;
+    chosen: string[];
+    score: number;
+    chance: number;
+    seconds: number;
+    state: "answered" | "skipped" | "timeout";
+    opened: number;
+    similarUsed: number;
+}
+
+export interface UsabilitySession {
+    id: string;
+    startedAt: string;
+    isFinished: boolean;
+    isTrial: boolean;
+    participant: number | null;
+    collection: string;
+    seed: number;
+    count: number;
+    documents: number;
+    answers: UsabilityAnswer[];
+    ratings: { condition: "list" | "colored" | "figure"; ease: number; confidence: number }[];
+    preference: string;
+    comment: string;
+}

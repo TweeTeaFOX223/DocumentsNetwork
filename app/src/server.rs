@@ -26,6 +26,7 @@ use crate::search::{cosine, Hit, Options, Ranking, SearchResult, Vector};
 use crate::semantic::{Embedding, Semantic};
 use crate::split::Splitter;
 use crate::study;
+use crate::task;
 use crate::tokenizer::Tokenizer;
 use crate::trial;
 use crate::validation::thousands;
@@ -309,6 +310,7 @@ pub fn router(app: Arc<App>, access: Access) -> Router {
         .route("/api/study", get(study_samples).post(study_draw))
         .route("/api/study/words", post(study_words))
         .route("/api/trial", post(trial_api))
+        .route("/api/task", post(task_api))
         .nest("/api/v1", api::router(access.origins))
         .fallback(asset)
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
@@ -430,6 +432,15 @@ async fn trial_api(State(app): State<Arc<App>>, Json(request): Json<trial::Reque
     run(move || {
         let collection = app.required_collection(request.collection.as_deref())?;
         trial::run(&app, &collection, &request).map_err(BadRequest)
+    })
+    .await
+}
+
+/// 画面を人が使い比べるための問題を作る(「人による比較」タブで使う)。
+async fn task_api(State(app): State<Arc<App>>, Json(request): Json<task::Request>) -> Response {
+    run(move || {
+        let collection = app.required_collection(request.collection.as_deref())?;
+        task::run(&app, &collection, &request).map_err(BadRequest)
     })
     .await
 }

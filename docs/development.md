@@ -23,11 +23,12 @@
 | `app/src/topics.rs`    | 地図の話題の自動分けと名前付け                                         |
 | `app/src/trial.rs`     | 「追加の検討」タブ。多数のクエリを自動で作り、方法を比べる計算         |
 | `app/src/study.rs`     | 「追加の検討」タブ。文書以外のグラフの読み込みと配置、共起ネットワークの作成 |
+| `app/src/task.rs`      | 「人による比較」タブ。画面を使い比べるための問題と、その正解を作る処理 |
 | `app/data/graphs.txt`  | 「追加の検討」タブで使う公開グラフと、作者が公開している配置の採点。出典とライセンスは `app/licenses/tsNET-graphs.txt` |
 | `client/index.html`、`client/paper.html`、`client/new.html` | 検索結果の画面。順に、全部入り、元論文だけ、新規のモード。選べる設定とタブの構成は、それぞれのHTMLに書く |
 | `client/parts`         | 3つのモードで共通の部品（HTML）。各ページの `<!-- include: parts/名前.html -->` の位置に、サーバーが差し込んで配信する |
 | `client/map.html`      | コーパス全体の地図の画面                                               |
-| `client/js`            | 画面のJavaScript（ESモジュール）。`main.js` が検索結果の画面（3つのモードで共通）、`map.js` が地図の入口。複数のモジュールで使う状態は `store.js` にまとめる。モードごとの評価指標と実験の範囲は `mode.js` にある。「手法の比較」タブは `compare.js`、「追加の検討」タブは `trial.js`（多数のクエリでの比較）と `study.js`（文書以外のグラフ）にある |
+| `client/js`            | 画面のJavaScript（ESモジュール）。`main.js` が検索結果の画面（3つのモードで共通）、`map.js` が地図の入口。複数のモジュールで使う状態は `store.js` にまとめる。モードごとの評価指標と実験の範囲は `mode.js` にある。「手法の比較」タブは `compare.js`、「追加の検討」タブは `trial.js`（多数のクエリでの比較）と `study.js`（文書以外のグラフ）、「人による比較」タブは `usability.js`（進行と記録）と `usability-plan.js`（順番、採点、集計）にある |
 | `client/css`           | 画面のCSS。色は `base.css` の変数で指定する                            |
 | `client/vendor`        | 画面で使うライブラリ（Mermaid）とフォント（Lato）。Mermaidは、使うときに読み込む |
 | `client/tests`         | 画面の操作テスト（Playwright）と、評価の計算のテスト                   |
@@ -240,6 +241,37 @@ curl -X POST "http://localhost:3000/api/graph" \
 | `contest` | number | 最も良い方法の割合を数える、先頭からの行の数。なければ `null` |
 | `skipped` | number | 条件に合わず、測らなかったクエリの数 |
 | `hasMore` | boolean | 使える文書が残っているかどうか |
+
+## 画面を使い比べる問題のAPI
+「人による比較」タブで使います。クエリにする文書は、検索対象の文書から `seed` で決まる順に選びます。同じ条件なら、同じ問題になります。
+
+- URL: `http://localhost:3000/api/task`
+- Method: `POST`
+- Content-Type: `application/json`
+
+| リクエスト | 型 | 必須 | 説明 |
+| ---------- | -- | ---- | ---- |
+| `kind` | string | 必須 | `topic`（見本と同じ話題の文書を選ぶ）、`reason`（最も多い理由の単語を選ぶ） |
+| `seed` | number | 必須 | 乱数の種 |
+| `count` | number | 必須 | 問題の数（1〜30） |
+| `offset` | number | 任意 | 使わずに飛ばす問題の数（0〜100。最初は0） |
+| `documents` | number | 必須 | 図に入れる文書の数（30〜200。クエリ文書も数える） |
+| `collection` | string | 任意 | 検索対象のコレクション。省略時は `default` |
+
+応答の `questions` は、問題の配列です。文書の番号は、クエリ文書を0とする、検索結果の順位です。
+
+| 応答 | 型 | 説明 |
+| ---- | -- | ---- |
+| `nodes` | array | 文書。`document`（データ内の順番）、`text`、`keyword`、`contributions`、`similar`（最も似ている10件）、座標の `x`、`y`、`r` |
+| `edges` | array | 線で結ぶ文書の組 |
+| `legend` | array | 色を付ける説明語（最大7語、文字の順） |
+| `sample` | number | 見本の文書。`reason` では `null` |
+| `choices` | array | 選択肢の単語。`topic` では空 |
+| `answers` | array | 正解の文書（`topic`）か、正解の選択肢の番号（`reason`） |
+
+- `topic` では、同じ分類の文書が検索結果に5件以上あり、全体の4割以下である文書を見本にします。
+- `reason` では、最も多い説明語が2番目の1.3倍以上あり、全体の半分以下である検索結果を使います。
+- 条件に合う文書が足りない場合と、`topic` で分類のないデータを使った場合は、ステータスコード400と理由を返します。
 
 ## 入力サイズの制限
 サーバーが受け付けるリクエストは8MBまでです。画面では、送信前に次の上限を確認しています。
