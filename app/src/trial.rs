@@ -50,11 +50,11 @@ const HEAD: usize = 40;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Kind {
-    /// 図、一覧、話題分割などの読み方(報告の6.3、9.3、9.5)
+    /// 図、一覧、話題分割などの読み方(報告の9章、10.3、11章)
     Reading,
-    /// 話題の分け方の正確さ(9.7)
+    /// 話題の分け方の正確さ(10.5)
     Split,
-    /// 配置方法(2.2、3.1、4.1、4.5、5.4)
+    /// 配置方法(2.2、3.1、4.1、4.5、4.7)
     Layout,
     /// 図を壊したときの、指標の変化(3.4)
     Damage,
