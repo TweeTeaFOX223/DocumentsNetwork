@@ -1,0 +1,26 @@
+<div class="compare-panel">
+    <h3>文書以外のグラフでの配置の比較</h3>
+    <p class="compare-note">論文にない、追加の検討です。人間関係や回路などのグラフを、論文の配置方法、追加した混合法（KKCE）、ほかの研究の方法（ストレス最小化法、t-FDP）で描き、同じ指標で比べます。上に表示中の図と通信ログには影響しません。</p>
+    <p class="compare-note">公開グラフ15種類で測ると、KKCEはKKより、線で結ばれた点を近くに置けました（近傍の保存率の平均0.407→0.464）。ただし、t-FDPは0.640で、KKCEを上回りました。グラフ上の距離の正確さ（ストレス）では、KKCEがt-FDPを上回りました。</p>
+    <div class="study-fields">
+        <label for="study-graph">グラフ</label>
+        <select id="study-graph" class="ranking-select"></select>
+        <label for="study-seed">乱数の種</label>
+        <input type="number" id="study-seed" min="0" max="4294967295" value="1">
+    </div>
+    <div id="study-own" hidden>
+        <label for="study-edges">線の一覧</label>
+        <textarea id="study-edges" rows="6" spellcheck="false" placeholder="東京,大阪&#10;大阪,京都&#10;京都,東京"></textarea>
+        <span class="option-note">1行に1本ずつ、結ぶ2つの点の名前を、カンマ、タブ、空白のいずれかで区切って入力します。点は500個、線は5,000本までです。3列目より後は使いません。</span>
+    </div>
+    <fieldset class="compare-source">
+        <legend>配置方法</legend>
+        <div id="study-methods"></div>
+    </fieldset>
+    <div class="query-actions">
+        <button type="button" id="run-study" class="button is-primary">配置を比べる</button>
+        <button type="button" id="cancel-study" class="button" hidden>中止</button>
+    </div>
+    <p id="study-status" class="generation-status" role="status"></p>
+</div>
+<section id="study-result" class="compare-panel" aria-labelledby="study-result-title" hidden></section>

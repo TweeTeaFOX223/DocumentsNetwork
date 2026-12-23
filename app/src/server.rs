@@ -50,7 +50,10 @@ const NO_SIMILAR_DOCUMENTS: &str = "クエリ文書と共通する単語を持�
 #[derive(rust_embed::Embed)]
 #[folder = "../client"]
 #[include = "index.html"]
+#[include = "paper.html"]
+#[include = "new.html"]
 #[include = "map.html"]
+#[include = "parts/*.html"]
 #[include = "css/*.css"]
 #[include = "js/*.js"]
 #[include = "vendor/*"]
@@ -348,16 +351,31 @@ async fn asset(uri: Uri) -> Response {
         path => path,
     };
     match Assets::get(path) {
-        Some(file) => (
-            [
+        Some(file) => {
+            let data = if path.ends_with(".html") { insert_parts(&file.data).into() } else { file.data };
+            let headers = [
                 (header::CONTENT_TYPE, file.metadata.mimetype()),
                 (header::CACHE_CONTROL, "no-cache"),
-            ],
-            file.data,
-        )
-            .into_response(),
+            ];
+            (headers, data).into_response()
+        }
         None => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+/// HTMLの`<!-- include: parts/名前.html -->`を、部品のファイルの内容に置き換える。
+/// 3つのモードのページで、同じ部品を使うための仕組み。部品の中では使えない。
+fn insert_parts(html: &[u8]) -> Vec<u8> {
+    let html = String::from_utf8_lossy(html);
+    let mut pieces = html.split("<!-- include: ");
+    let mut page = pieces.next().unwrap_or_default().to_owned();
+    for piece in pieces {
+        let (name, rest) = piece.split_once(" -->").unwrap_or((piece, ""));
+        let part = Assets::get(name).unwrap_or_else(|| panic!("画面の部品がありません: {name}"));
+        page.push_str(String::from_utf8_lossy(&part.data).trim_end());
+        page.push_str(rest);
+    }
+    page.into_bytes()
 }
 
 async fn wakachi(State(app): State<Arc<App>>, Json(request): Json<WakachiRequest>) -> Response {
@@ -882,13 +900,42 @@ mod tests {
     fn 画面のファイルをdockerのビルドにも渡す() {
         let allowed = include_str!("../../.dockerignore");
         let files: Vec<_> = Assets::iter().collect();
-        for file in ["index.html", "map.html", "css/base.css", "js/main.js", "js/map.js", "vendor/mermaid.min.js"] {
+        for file in ["index.html", "paper.html", "new.html", "map.html", "parts/head.html", "css/base.css", "js/main.js", "js/map.js", "vendor/mermaid.min.js"] {
             assert!(files.iter().any(|f| f == file), "{file}が埋め込まれていない");
         }
         // フォルダの中のファイルは、フォルダごと許可する
         for name in files.iter().map(|file| file.split('/').next().unwrap()) {
             let line = format!("!client/{name}");
             assert!(allowed.lines().any(|l| l.trim() == line), ".dockerignoreに{line}がない");
+        }
+    }
+
+    #[test]
+    fn どのモードのページにも部品を差し込む() {
+        let used: std::collections::HashSet<String> = ["index.html", "paper.html", "new.html"]
+            .into_iter()
+            .flat_map(|name| {
+                let source = String::from_utf8(Assets::get(name).unwrap().data.into_owned()).unwrap();
+                let page = String::from_utf8(insert_parts(source.as_bytes())).unwrap();
+                assert!(!page.contains("<!-- include"), "{name}");
+                // 同じidが2つあると、画面の処理が片方にしか働かない
+                let mut ids = std::collections::HashSet::new();
+                for id in page.split(" id=\"").skip(1).map(|rest| rest.split('"').next().unwrap()) {
+                    assert!(ids.insert(id.to_owned()), "{name}に、idが{id}の要素が2つある");
+                }
+                for id in ["box-form", "query-text", "box-network", "box-quality", "mode-links", "template-network"] {
+                    assert!(ids.contains(id), "{name}に{id}がない");
+                }
+                let names: Vec<_> = source
+                    .split("<!-- include: ")
+                    .skip(1)
+                    .map(|rest| rest.split(" -->").next().unwrap().to_owned())
+                    .collect();
+                names
+            })
+            .collect();
+        for part in Assets::iter().filter(|file| file.starts_with("parts/")) {
+            assert!(used.contains(part.as_ref()), "{part}を使うページがない");
         }
     }
 }

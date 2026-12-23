@@ -1,4 +1,4 @@
-// 検索結果の画面の初期設定
+// 検索結果の画面の初期設定。全部入り、元論文だけ、新規の3つのページで使う
 import { renderRankings, restoreConditionsFromUrl } from "./conditions.js";
 import { setupComparison } from "./compare.js";
 import { boxFormId } from "./constants.js";
@@ -24,10 +24,12 @@ generateColorControl();
 setGraphWorkspaceLocked(true);
 setupGraphSplitters();
 setupGuides();
-setupComparison();
+// タブの構成はページによって違うため、置いてある部品だけを設定する
+const hasPart = (selector) => document.querySelector(selector) !== null;
+if (hasPart("#run-layout-comparison")) setupComparison();
+if (hasPart("#run-trial")) setupTrial();
+if (hasPart("#run-study")) setupStudy();
 setupExperiment();
-setupStudy();
-setupTrial();
 renderDatasetInfo();
 setupLogPanel();
 fitGraphHeight();

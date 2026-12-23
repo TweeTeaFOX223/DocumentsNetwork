@@ -1,0 +1,45 @@
+<div class="debug-panel">
+    <div class="debug-panel-header">
+        <h3>通信ログ</h3>
+        <div class="query-actions">
+            <button type="button" class="button is-primary" id="save-latest-log">最新のログを保存</button>
+            <button type="button" class="button is-primary" id="save-all-logs">すべてのログを保存 (0)</button>
+        </div>
+    </div>
+    <div class="debug-panel-note">
+        サーバー（Rust）とのリクエストとレスポンスを記録します。<br>
+        グラフ生成の記録を含むログを、JSONファイルで保存できます。
+    </div>
+    <div class="debug-columns">
+        <div>
+            <h4>リクエスト</h4>
+            <pre id="debug-request" class="debug-pre"></pre>
+        </div>
+        <div>
+            <h4>レスポンス</h4>
+            <pre id="debug-response" class="debug-pre"></pre>
+        </div>
+    </div>
+    <h4>グラフ生成</h4>
+    <pre id="debug-generation" class="debug-pre"></pre>
+    <h4>説明語の一覧</h4>
+    <pre id="debug-category-summary" class="debug-pre"></pre>
+    <h4>エラー</h4>
+    <pre id="debug-error" class="debug-pre"></pre>
+    <div class="experiment-feature-block">
+        <h3>全設定の実験</h3>
+        <p class="experiment-feature-note">
+            実験用機能です。入力中のクエリ文書で、設定のすべての組み合わせの図を作り、評価の値を比べます。終わると、この下に結果の散布図と表を表示します。
+        </p>
+        <fieldset class="compare-source">
+            <legend>試す設定</legend>
+            <div id="experiment-scopes"></div>
+            <p id="experiment-plan" class="experiment-feature-note"></p>
+        </fieldset>
+        <div class="option-list">
+            <label class="option-item"><input type="checkbox" id="experiment-save-zip" checked>図と通信ログをZIPで保存する</label>
+        </div>
+        <button type="button" class="button is-primary experiment-run-button" id="run-all-combinations"></button>
+        <div id="experiment-results" class="experiment-results" hidden></div>
+    </div>
+</div>

@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ja">
+    <head>
+        <!-- include: parts/head.html -->
+        <title>新規モード - DocumentsNetwork</title>
+    </head>
+    <body data-mode="new">
+        <header class="app-header">
+            <div class="app-heading">
+                <h1 class="app-title">DocumentsNetwork</h1>
+                <p class="app-subtitle">新規モード：追加した方法のうち、有望だった手法と評価指標だけを試します</p>
+            </div>
+            <!-- include: parts/modes.html -->
+            <div class="app-links">
+                <!-- include: parts/dataset.html -->
+                <button id="open-usage-guide" class="button is-basic" type="button">使い方</button>
+            </div>
+        </header>
+
+        <main class="app-body">
+            <!-- クエリ文書の入力と設定 -->
+            <form id="box-form" novalidate>
+                <!-- include: parts/query.html -->
+                <details id="option-details" class="option-details">
+                    <summary>詳しい設定<span id="option-summary" class="option-summary"></span></summary>
+                    <div class="option-details-body">
+                        <p class="option-note">最初は、追加した方法をすべて使う設定です。外すと、その方法の効果を確かめられます。</p>
+                        <fieldset class="option-group">
+                            <legend class="form-heading">配置方法</legend>
+                            <div class="option-list">
+                                <label class="option-item"><input type="radio" name="visual" value="KKCE" checked>ばねモデル＋CE混合(KKCE)</label>
+                                <label class="option-item"><input type="radio" name="visual" value="TFDP">t-FDP</label>
+                                <label class="option-item is-separated"><input type="checkbox" id="keep-aspect" checked>縦横比を保つ</label>
+                                <label class="option-item"><input type="checkbox" id="stable-layout" checked>図の形を安定させる</label>
+                                <label class="option-item"><input type="checkbox" id="remove-overlaps" checked>配置後に重なりを除去</label>
+                            </div>
+                            <p class="option-note">離れた文書同士の距離も見るときはKKCE、つながった文書のまとまりを見るときはt-FDPが向きます。</p>
+                        </fieldset>
+                        <fieldset class="option-group">
+                            <legend class="form-heading">線の結び方</legend>
+                            <div class="option-list">
+                                <label class="option-item"><input type="checkbox" id="blend-similarity" checked>通常の類似度も使う</label>
+                            </div>
+                            <p class="option-note">似ている理由の近さと、文書全体の類似度を、半分ずつ使って線を結びます。グラフの種類は、K最近傍法(KNN)です。</p>
+                        </fieldset>
+                        <div class="option-group">
+                            <label class="form-heading" for="ranking">検索方法</label>
+                            <select id="ranking" class="ranking-select" aria-describedby="ranking-note">
+                                <option value="BM25" selected>BM25</option>
+                                <option value="HYBRID" disabled>BM25＋意味</option>
+                            </select>
+                            <p id="ranking-note" class="option-note" hidden></p>
+                            <div class="option-list">
+                                <label class="option-item"><input type="checkbox" id="split-topics" checked>話題ごとに分けて検索する</label>
+                            </div>
+                            <p class="option-note">文章に複数の話題があるとき、話題ごとに検索し、結果を1件ずつ交互に並べます。話題の数と境目は、検索結果にもとづいて自動で決めます。</p>
+                        </div>
+                        <fieldset class="option-group">
+                            <legend class="form-heading">説明語（丸の色）</legend>
+                            <div class="option-list">
+                                <label class="option-item"><input type="checkbox" id="distinct-keywords" checked>色の偏りを減らす</label>
+                            </div>
+                            <p class="option-note">図全体で色分けに使う単語をまとめて選び、1つの色に集まりにくくします。</p>
+                        </fieldset>
+                        <!-- include: parts/search-count.html -->
+                    </div>
+                </details>
+            </form>
+
+            <div class="app-main">
+                <!-- include: parts/workspace.html -->
+                <div class="tab-list" role="tablist" aria-label="グラフの詳細">
+                    <button type="button" id="tab-quality" class="tab-button" role="tab" aria-selected="true" aria-controls="box-quality">評価</button>
+                    <button type="button" id="tab-study" class="tab-button" role="tab" aria-selected="false" aria-controls="box-study" tabindex="-1">多数のクエリで比べる</button>
+                    <button type="button" id="tab-log" class="tab-button" role="tab" aria-selected="false" aria-controls="box-log" tabindex="-1">ログ・実験</button>
+                </div>
+                <section id="box-quality" class="tab-panel" role="tabpanel" aria-labelledby="tab-quality"></section>
+                <section id="box-study" class="tab-panel" role="tabpanel" aria-labelledby="tab-study" hidden>
+                    <!-- include: parts/trial.html -->
+                </section>
+                <section id="box-log" class="tab-panel" role="tabpanel" aria-labelledby="tab-log" hidden>
+                    <!-- include: parts/log.html -->
+                </section>
+            </div>
+        </main>
+
+        <section id="usage-modal" class="architecture-modal" aria-hidden="true">
+            <div class="architecture-modal-dialog is-narrow" role="dialog" aria-modal="true" aria-labelledby="usage-modal-title">
+                <div class="architecture-modal-header">
+                    <div id="usage-modal-title" class="architecture-modal-title">使い方</div>
+                    <button id="close-usage-guide" class="button" type="button">閉じる</button>
+                </div>
+                <div class="usage-body">
+                    <!-- include: parts/usage-basic.html -->
+                    <h4>このモードで試せること</h4>
+                    <p>元になった研究に追加した方法のうち、計算による測定で有望だった手法と評価指標だけを使います。人による評価は、まだ行っていません。元の方法と見比べるときは、画面上部の「元論文だけ」に切り替えてください。入力した文章は引き継がれます。</p>
+                    <h4>手法</h4>
+                    <dl class="usage-list">
+                        <dt>配置方法</dt><dd>線で結ばれた文書を、図でも近くに置きます。「図の形を安定させる」は、描き直すたびに図の形が変わるのを防ぎます。</dd>
+                        <dt>線の結び方</dt><dd>似ている理由だけでなく、文書全体の類似度も使います。</dd>
+                        <dt>検索方法</dt><dd>BM25か、意味の近さも合わせた検索を使います。複数の話題を含む文章は、話題ごとに分けて検索します。</dd>
+                        <dt>説明語</dt><dd>1つの色に偏る図を減らします。</dd>
+                        <dt>似た文書を探す</dt><dd>検索結果の文書を選び、「この文書に似た文書を探す」を押すと、その文書から検索し直します。</dd>
+                    </dl>
+                    <h4>図の下のタブ</h4>
+                    <dl class="usage-list">
+                        <dt>評価</dt><dd>表示中の図を、紛らわしい文書の数、隠れた割合、ストレス、近傍の保存率、エッジの交差数で評価します。</dd>
+                        <dt>多数のクエリで比べる</dt><dd>検索対象のデータから多数のクエリを自動で作り、論文の方法や普通の一覧と比べます。検索対象から作る自動評価も、ここで試せます。</dd>
+                        <dt>ログ・実験</dt><dd>サーバーとの通信の記録と、このモードの設定の一括実行です。</dd>
+                    </dl>
+                </div>
+            </div>
+        </section>
+
+        <!-- include: parts/templates.html -->
+    </body>
+</html>

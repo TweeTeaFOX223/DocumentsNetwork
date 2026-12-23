@@ -1,0 +1,42 @@
+<!-- mapping box-categories -->
+<template id="template-category">
+    <button type="button" class="legend-item" aria-pressed="false"><span class="legend-dot"></span><span class="legend-name"></span></button>
+</template>
+
+<!-- mapping box-network -->
+<template id="template-network">
+    <svg
+        xmlns="http://www.w3.org/2000/svg"
+        xmlns:xlink="http://www.w3.org/1999/xlink"
+        class="network-svg"
+    >
+    </svg>
+</template>
+
+<!-- mapping box-document-detail -->
+<template id="template-document-detail">
+    <div class="document-columns">
+        <div id="template-query-column">
+            <div id="template-query-document" class="document-card">
+                <p class="doc-text"></p>
+            </div>
+        </div>
+        <div id="template-doc-splitter" aria-label="resize query and similar ratio"></div>
+        <div id="template-similar-column">
+            <div id="template-similar-document" class="document-card">
+                <div class="doc-tabs" role="tablist" aria-label="文書の情報">
+                    <button type="button" id="doc-tab-results" class="doc-tab" role="tab" aria-selected="true" aria-controls="doc-panel-results">検索結果</button>
+                    <button type="button" id="doc-tab-text" class="doc-tab" role="tab" aria-selected="false" aria-controls="doc-panel-text" tabindex="-1">選択中の文書</button>
+                    <button type="button" id="doc-tab-neighbors" class="doc-tab" role="tab" aria-selected="false" aria-controls="doc-panel-neighbors" tabindex="-1">つながる文書</button>
+                </div>
+                <section id="doc-panel-results" class="doc-tab-panel" role="tabpanel" aria-labelledby="doc-tab-results"></section>
+                <section id="doc-panel-text" class="doc-tab-panel" role="tabpanel" aria-labelledby="doc-tab-text" hidden>
+                    <p class="document-placeholder">グラフのノードか検索結果の文書を選ぶと、ここに内容が表示されます。</p>
+                </section>
+                <section id="doc-panel-neighbors" class="doc-tab-panel" role="tabpanel" aria-labelledby="doc-tab-neighbors" hidden>
+                    <p class="document-placeholder">グラフのノードか検索結果の文書を選ぶと、線でつながる文書がここに表示されます。</p>
+                </section>
+            </div>
+        </div>
+    </div>
+</template>

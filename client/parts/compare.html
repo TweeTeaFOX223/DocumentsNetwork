@@ -1,0 +1,29 @@
+<div class="compare-panel">
+    <h3>手法の比較</h3>
+    <p class="compare-note">元になった研究の2つの実験と同じ形の比較を、このデータで行います。1つの文章だけで配置方法を見比べることもできます。上に表示中の図と通信ログには影響しません。</p>
+    <fieldset class="compare-source">
+        <legend>使う文章</legend>
+        <label class="option-item"><input type="radio" name="compare-source" value="input" checked>入力中の文章</label>
+        <label class="option-item"><input type="radio" name="compare-source" value="random">検索対象のデータから無作為に選ぶ</label>
+        <div class="compare-source-detail" data-source="random" hidden>
+            <label for="compare-count">文章の数</label>
+            <input type="number" id="compare-count" min="1" max="20" value="8">
+            <button type="button" id="compare-reshuffle" class="sub-button" hidden>選び直す</button>
+            <span class="option-note">2つの比較には、同じ文章を使います。</span>
+        </div>
+        <label class="option-item"><input type="radio" name="compare-source" value="files">ファイルを選ぶ</label>
+        <div class="compare-source-detail" data-source="files" hidden>
+            <label class="sr-only" for="compare-files">比較に使うファイル</label>
+            <input type="file" id="compare-files" accept=".csv,.txt,text/csv,text/plain" multiple>
+            <span class="option-note">1つのファイルを1つの文章として使います。20個まで選べます。</span>
+        </div>
+    </fieldset>
+    <div class="query-actions">
+        <button type="button" id="run-layout-comparison" class="button is-primary">配置方法を比べる</button>
+        <button type="button" id="run-concentration" class="button is-primary">単語の集まり方を比べる</button>
+        <button type="button" id="cancel-comparison" class="button" hidden>中止</button>
+    </div>
+    <p id="compare-status" class="generation-status" role="status"></p>
+</div>
+<section id="layout-comparison" class="compare-panel" aria-labelledby="layout-comparison-title" hidden></section>
+<section id="concentration" class="compare-panel" aria-labelledby="concentration-title" hidden></section>

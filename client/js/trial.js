@@ -2,11 +2,15 @@
 import { postJson } from "./api.js";
 import { createCsvButton, createHeader, createTable } from "./compare.js";
 import { createTextElement, find } from "./dom.js";
+import { modeName } from "./mode.js";
 import { currentCollection } from "./store.js";
 
 /** @typedef {import("./types.js").TrialReply} Reply */
 /** @typedef {import("./types.js").TrialMetric} Metric */
-/** @typedef {{ code: string, name: string, about: string, reading: string[], batch?: number }} Kind */
+/**
+ * freshは、新規モードでの表示。rowsは比べる方法（基準になる論文の方法を含む）で、省くとすべてを表示する。freshのない実験は、新規モードでは選べない
+ * @typedef {{ code: string, name: string, about: string, reading: string[], batch?: number, fresh?: { about?: string, rows?: string[], hiddenMetrics?: string[], reading?: string[] } }} Kind
+ */
 
 const maxCount = 1000;
 const defaultBatch = 10;
@@ -15,9 +19,12 @@ const maxBatch = 500;
 const judgeNames = { auto: "自動の正解", category: "同じ分類" };
 
 /** @type {Kind[]} */
-const kinds = [
+const allKinds = [
     {
         code: "reading",
+        fresh: {
+            rows: ["普通の一覧", "論文の図の線をたどる", "半分ずつ混ぜた図の線をたどる", "一覧の「似た文書」ボタン", "話題ごとに検索", "話題ごとに検索＋「似た文書」ボタン", "参考：正しい区切りで検索＋ボタン"]
+        },
         name: "読み方の比較（検索対象から作る自動評価、話題ごとの検索）",
         about: "無作為に選んだ文書をつないでクエリにし、20件読むまでに見つかる関連文書を、一覧、図、「似た文書」ボタン、話題ごとの検索で比べます。関連文書を見つけたら、似た文書へ移る読み方を再現します。",
         reading: [
@@ -29,6 +36,7 @@ const kinds = [
     },
     {
         code: "split",
+        fresh: {},
         name: "話題の分け方の正確さ",
         about: "1〜3件の文書の先頭をつなぎ、「話題ごとに分けて検索する」と同じ計算で、元の文書の境目を当てられるかを調べます。",
         reading: [
@@ -38,6 +46,12 @@ const kinds = [
     },
     {
         code: "layout",
+        fresh: {
+            about: "文書をクエリにして検索した100件（クエリ文書を含む）の図を、論文が勧めるばねモデル法と、追加した方法で描き、評価指標を比べます。",
+            rows: ["ばねモデル法（KK、論文の推奨）", "KKCE＋縦横比を保つ", "t-FDP＋縦横比を保つ＋重なりの除去"],
+            hiddenMetrics: ["on", "cv", "似ているほど線が短い（順位相関）", "近い順に20件読んで見つかる件数"],
+            reading: ["KKCEは、離れた文書同士の距離（ストレス）を保つことに向きます。t-FDPは、つながった文書を近くに集めること（近傍の保存率）に向きます。"]
+        },
         name: "配置方法の比較",
         about: "文書をクエリにして検索した100件（クエリ文書を含む）の図を、論文の4つの方法と、追加した方法で描き、評価指標を比べます。",
         reading: [
@@ -47,6 +61,7 @@ const kinds = [
     },
     {
         code: "damage",
+        fresh: {},
         name: "図を壊したときの、指標の変化",
         about: "ばねモデル法の図で、文書の位置を無作為に入れ替えます。図が壊れるほど値が悪くなる指標なら、壊れた図を見分けられます。",
         reading: [
@@ -56,6 +71,9 @@ const kinds = [
     },
     {
         code: "stability",
+        fresh: {
+            rows: ["ばねモデル法（KK、論文の推奨）", "KKCE＋縦横比を保つ", "KKCE＋縦横比を保つ＋始める位置と向きを決める", "上に加え、前の図から計算する"]
+        },
         name: "図の安定性",
         about: "同じ検索結果を別の乱数で描き直したときと、検索件数を変えたときに、図がどれだけ変わるかを調べます。",
         batch: 5,
@@ -67,6 +85,7 @@ const kinds = [
     },
     {
         code: "links",
+        fresh: { rows: ["類似貢献度（論文）", "類似貢献度と通常の類似度を半分ずつ", "参考：無作為に結んだ場合"] },
         name: "線の結び方",
         about: "どの類似度で線を結ぶかによって、結ばれる文書がどう変わるかを調べます。",
         reading: [
@@ -76,6 +95,7 @@ const kinds = [
     },
     {
         code: "keywords",
+        fresh: {},
         name: "説明語の偏りと、説明語を消したときの変化",
         about: "説明語が1つの単語に偏る図の割合と、説明語をクエリから除いたときに、その文書が検索結果から外れる割合を調べます。",
         batch: 5,
@@ -86,6 +106,7 @@ const kinds = [
     },
     {
         code: "search",
+        fresh: {},
         name: "検索方法の比較",
         about: "文書の一部をクエリにし、残りの部分を見つけられるかを調べます。すべての文書から同じ部分を取り除いた、実験用の索引を作ります。",
         batch: maxBatch,
@@ -98,6 +119,24 @@ const kinds = [
         reading: ["語数が少ないほど、似ている理由が少数の単語に集まっています。検索件数は、クエリ文書を含む100件です。"]
     }
 ];
+const isNew = modeName === "new";
+const kinds = allKinds.filter(({ fresh }) => !isNew || fresh)
+    .map((kind) => isNew ? { ...kind, about: kind.fresh.about ?? kind.about, reading: kind.fresh.reading ?? kind.reading } : kind);
+
+/* 新規モードで、有望な方法と指標だけを残す関数。最も良い方法の割合は、論文の4つの方法を比べるものなので省く */
+function narrow(/** @type {Reply} */ reply, /** @type {Kind} */ { fresh })
+{
+    const rows = reply.rows.map((_, index) => index).filter((index) => !fresh.rows || fresh.rows.includes(reply.rows[index]));
+    const metrics = reply.metrics.map((_, index) => index).filter((index) => !fresh.hiddenMetrics?.includes(reply.metrics[index].name));
+    return {
+        ...reply,
+        rows: rows.map((index) => reply.rows[index]),
+        metrics: metrics.map((index) => reply.metrics[index]),
+        base: reply.base === null ? null : rows.indexOf(reply.base),
+        contest: null,
+        values: reply.values.map((query) => rows.map((row) => metrics.map((metric) => query[row][metric])))
+    };
+}
 
 /** @type {AbortController | null} */
 let running = null;
@@ -182,7 +221,7 @@ async function runTrial()
         running = null;
         setRunning(false);
     }
-    if (result && result.values.length > 0) showResult(kind, label, seed, result);
+    if (result && result.values.length > 0) showResult(kind, label, seed, isNew ? narrow(result, kind) : result);
 }
 
 function setRunning(isRunning)

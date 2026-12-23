@@ -1,14 +1,15 @@
 // 全設定の実験
 import { createCsvButton, createHeader, createTable } from "./compare.js";
-import { getNetworkOption } from "./conditions.js";
+import { getNetworkOption, isToggleOffered } from "./conditions.js";
 import { boxNetworkId, connectionErrorMessage, extraVisuals, graphLabelMap, rankingLabelMap, springVisuals, visualLabelMap } from "./constants.js";
 import { createTextElement, downloadFile, find, getNowTokyoFileStamp, toSafeFileName } from "./dom.js";
 import { buildCurrentGraphSvgSource, getOptionSuffix, setLatestGraphInfo, toCsv } from "./export.js";
 import { setGenerating, setGenerationStatus } from "./generation.js";
 import { setGraphWorkspaceLocked } from "./layout.js";
 import { keepLogRecord, updateLogGeneration } from "./log.js";
+import { mode, modeName } from "./mode.js";
 import { formatQualityValue, getVisualizationQualityMetrics } from "./quality-metrics.js";
-import { createScatterView, settingList, showQualityScatter, toSettingValues } from "./quality-scatter.js";
+import { createScatterView, pickAxisValues, settingList, showQualityScatter, toSettingValues } from "./quality-scatter.js";
 import { getQueryInput } from "./query.js";
 import { generateNetWork, getWakachiSentence } from "./request.js";
 import { store } from "./store.js";
@@ -25,7 +26,7 @@ const metricList = [
     { key: "stress", name: "ストレス", digits: 3 },
     { key: "neighborhood", name: "近傍の保存率", digits: 3 },
     { key: "crossings", name: "エッジの交差数", digits: 1 }
-];
+].filter(({ key }) => mode.metrics.includes(key));
 
 // ZIPの形式で扱えるのは4GBまでのため、超える前に次のファイルに分ける
 const maxZipSize = 3_500_000_000;
@@ -87,6 +88,42 @@ function hideExperimentProgressPopup()
     popup.classList.add("is-hidden");
 }
 
+/** 「試す設定」の名前。extraは、論文外を含むことを示す印を付けるもの
+ * @type {Record<string, { name: string, isExtra?: boolean }>} */
+const scopeList = {
+    paper: { name: "論文の方法だけ" },
+    basic: modeName === "new" ? { name: "配置方法、検索件数" } : { name: "配置方法、グラフの種類、検索件数", isExtra: true },
+    all: modeName === "new" ? { name: "このモードの設定をすべて" } : { name: "論文外の設定もすべて", isExtra: true }
+};
+
+/* 「試す設定」の選択肢を作る関数。1つしかないモードでは、選択肢を見せない */
+function renderScopes()
+{
+    const box = find("#experiment-scopes", HTMLElement);
+    box.hidden = mode.scopes.length === 1;
+    box.replaceChildren(...mode.scopes.map((scope) => {
+        const { name, isExtra } = scopeList[scope];
+        const label = createTextElement("label", "option-item", "");
+        const input = document.createElement("input");
+        input.type = "radio";
+        input.name = "experiment-scope";
+        input.value = scope;
+        input.checked = scope === "basic" || mode.scopes.length === 1;
+        const text = createTextElement("span", "", `${name}（`);
+        text.append(createTextElement("span", "experiment-count", ""), "通り）");
+        label.append(input, text);
+        if (isExtra) label.append(" ", createTextElement("span", "option-badge is-extra", "論文外を含む"));
+        return label;
+    }));
+}
+
+/* このページの「詳しい設定」で選べる値を返す関数。選択肢がなければ、決まった値だけを返す */
+function getOffered(name, fallback)
+{
+    const inputs = /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll(`#option-details input[name="${name}"]`));
+    return inputs.length > 0 ? [...inputs].map(({ value }) => value) : [fallback];
+}
+
 /* 選んでいる「試す設定」を返す関数。paperは論文の方法だけ、basicは配置方法・グラフの種類・検索件数、allは論文外の設定もすべて */
 function getScope()
 {
@@ -97,13 +134,16 @@ function getScope()
 function getCombinations(base, scope)
 {
     const isPaper = scope === "paper";
-    const rankings = [...find("#ranking", HTMLSelectElement).options].filter((item) => !item.disabled).map((item) => item.value);
+    const select = /** @type {HTMLSelectElement | null} */ (document.querySelector("#ranking"));
+    const rankings = select ? [...select.options].filter((item) => !item.disabled).map((item) => item.value) : [base.ranking];
+    const visuals = getOffered("visual", base.visual);
+    const graphs = getOffered("graph", base.graph);
     const choices = {
-        visual: Object.keys(visualLabelMap).filter((visual) => !isPaper || !extraVisuals.includes(visual)),
-        graph: Object.keys(graphLabelMap).filter((graph) => !isPaper || graph !== "MKNN"),
+        visual: Object.keys(visualLabelMap).filter((visual) => visuals.includes(visual)).filter((visual) => !isPaper || !extraVisuals.includes(visual)),
+        graph: Object.keys(graphLabelMap).filter((graph) => graphs.includes(graph)).filter((graph) => !isPaper || graph !== "MKNN"),
         search: ["50", "100", "150", "200"],
         ranking: { paper: ["TFIDF"], basic: [base.ranking], all: rankings }[scope],
-        ...Object.fromEntries(extraKeys.map((key) => [key, { paper: [false], basic: [base[key]], all: [false, true] }[scope]])),
+        ...Object.fromEntries(extraKeys.map((key) => [key, { paper: [false], basic: [base[key]], all: isToggleOffered(key) ? [false, true] : [base[key]] }[scope]])),
         // 見つかる文書を変える条件で、図の見やすさの比較とは目的が違うため、選んでいる方だけを使う
         splitTopics: [!isPaper && base.splitTopics],
         weights: [isPaper ? {} : base.weights]
@@ -113,7 +153,7 @@ function getCombinations(base, scope)
         [base]
     );
     // 線の長さを変えられない配置方法では、「似ているほど線を短くする」のありとなしが同じ図になる
-    const weighted = { paper: [false], basic: [base.weightedEdges], all: [false, true] }[scope];
+    const weighted = { paper: [false], basic: [base.weightedEdges], all: isToggleOffered("weightedEdges") ? [false, true] : [false] }[scope];
     return options.flatMap((option) =>
         (springVisuals.includes(option.visual) ? weighted : [false]).map((weightedEdges) => ({ ...option, weightedEdges })));
 }
@@ -128,13 +168,19 @@ export function updateExperimentForm()
     const base = getNetworkOption(getQueryInput());
     const all = getCombinations(base, "all");
     const rankings = new Set(all.map((option) => option.ranking));
-    const visualCount = Object.keys(visualLabelMap).length;
-    document.querySelector("#experiment-all-count").textContent = formatCount(all.length);
+    const visualCount = new Set(all.map((option) => option.visual)).size;
+    const graphCount = new Set(all.map((option) => option.graph)).size;
+    const main = `配置方法${visualCount}${graphCount > 1 ? ` × グラフの種類${graphCount}` : ""} × 検索件数4`;
+    const hasWeighted = all.some((option) => option.weightedEdges);
+    document.querySelectorAll("#experiment-scopes .experiment-count").forEach((count, index) => {
+        count.textContent = formatCount(getCombinations(base, mode.scopes[index]).length);
+    });
     document.querySelector("#experiment-plan").textContent = {
-        paper: "配置方法4（SE、MDS、CE、KK） × グラフの種類3（MST、KNN、HML） × 検索件数4。検索方法はTF-IDFです。「詳しい設定」で選んでいる論文外の設定と、単語の重みは使いません。",
-        basic: `配置方法${visualCount} × グラフの種類4 × 検索件数4。論文外のKKCE、SGD、t-FDP、MKNNを含みます。ほかの設定は、「詳しい設定」で選んでいるものをすべてに使います。`,
-        all: `配置方法${visualCount} × グラフの種類4 × 検索件数4 × 検索方法${rankings.size}（${[...rankings].map((key) => rankingLabelMap[key]).join("、")}） × ` +
-            `「通常の類似度も使う」「縦横比を保つ」「図の形を安定させる」「配置後に重なりを除去」「色の偏りを減らす」のありとなし${2 ** extraKeys.length}。KKとKKCEでは、「似ているほど線を短くする」のありとなしも試します。「話題ごとに分けて検索する」と単語の重みは、「詳しい設定」で選んでいるものをすべてに使います。` +
+        paper: "配置方法4（SE、MDS、CE、KK） × グラフの種類3（MST、KNN、HML） × 検索件数4。検索方法はTF-IDFです。" +
+            (modeName === "paper" ? "" : "「詳しい設定」で選んでいる論文外の設定と、単語の重みは使いません。"),
+        basic: `${main}。${modeName === "full" ? "論文外のKKCE、SGD、t-FDP、MKNNを含みます。" : ""}ほかの設定は、「詳しい設定」で選んでいるものをすべてに使います。`,
+        all: `${main} × 検索方法${rankings.size}（${[...rankings].map((key) => rankingLabelMap[key]).join("、")}） × ` +
+            `「通常の類似度も使う」「縦横比を保つ」「図の形を安定させる」「配置後に重なりを除去」「色の偏りを減らす」のありとなし${2 ** extraKeys.length}。${hasWeighted ? "KKとKKCEでは、「似ているほど線を短くする」のありとなしも試します。" : ""}「話題ごとに分けて検索する」${modeName === "full" ? "と単語の重み" : ""}は、「詳しい設定」で選んでいるものをすべてに使います。` +
             "数が多いため、通信ログには最後に表示した図だけを残します。"
     }[scope];
     document.querySelector("#run-all-combinations").textContent =
@@ -143,6 +189,7 @@ export function updateExperimentForm()
 
 export function setupExperiment()
 {
+    renderScopes();
     document.querySelector("#run-all-combinations").addEventListener("click", runAllCombinationsExperiment);
     document.querySelectorAll('input[name="experiment-scope"]').forEach((input) => input.addEventListener("change", updateExperimentForm));
     document.querySelector("#experiment-save-zip").addEventListener("change", updateExperimentForm);
@@ -155,7 +202,7 @@ function describePlan(base, total, scope, isZipSaved)
     return [
         `これは実験用機能です。${formatCount(total)}通りの図を作るため、時間がかかります。途中で中止できます。`,
         ...(scope === "all" && isZipSaved ? ["図と通信ログをすべてZIPに入れるため、保存しない場合より時間がかかり、ファイルは数GBになることがあります。"] : []),
-        ...(scope !== "basic" ? [] : [
+        ...(scope !== "basic" || modeName === "new" ? [] : [
             ...(base.removeOverlaps ? ["「配置後に重なりを除去」が選ばれているため、すべての組み合わせで重なりを取り除きます。"] : []),
             ...(base.keepAspect ? ["「縦横比を保つ」が選ばれているため、すべての組み合わせで縦横比を保ちます。"] : []),
             ...(base.stableLayout ? ["「図の形を安定させる」が選ばれているため、すべての組み合わせで使います。"] : []),
@@ -202,6 +249,13 @@ function toResultRows(fileName, results)
     ];
 }
 
+/* 評価の値の、良い方向を説明する関数 */
+function describeDirections()
+{
+    const low = metricList.filter(({ key }) => key !== "neighborhood").map(({ name }) => name).join("、");
+    return `${low}は小さいほど${metricList.some(({ key }) => key === "neighborhood") ? "、近傍の保存率は1に近いほど" : ""}良い値です。`;
+}
+
 /* 結果を、散布図と、設定の値ごとの平均の表で表示する関数 */
 function showResults(query, results, total)
 {
@@ -213,7 +267,7 @@ function showResults(query, results, total)
     const rows = done.map(({ option, metrics }) => ({ settings: toSettingValues(option), metrics }));
     const scatter = document.createElement("div");
     showQualityScatter(scatter, rows.map(({ settings, metrics }) => ({
-        cv: metrics.cv, overlapPairs: metrics.overlapPairs, fileName: query.name, settings, isLatest: false
+        values: pickAxisValues(metrics), fileName: query.name, settings, isLatest: false
     })), `${formatCount(done.length)}通りの設定の散布図`, createScatterView());
 
     const averages = settingList.flatMap(({ key, name, labels }) => {
@@ -236,7 +290,7 @@ function showResults(query, results, total)
         : "";
     box.replaceChildren(
         createHeader("experiment-results-title", "実験の結果", createCsvButton("実験の結果", () => toResultRows(query.name, results))),
-        createTextElement("p", "compare-note", `「${query.name}」の結果です。平均は、その値を使ったすべての組み合わせの平均です。cv、on、紛らわしい文書の数、隠れた割合、ストレス、エッジの交差数は小さいほど、近傍の保存率は1に近いほど良い値です。「評価」タブの散布図とは別に、直前の実験の結果だけを表示します。`),
+        createTextElement("p", "compare-note", `「${query.name}」の結果です。平均は、その値を使ったすべての組み合わせの平均です。${describeDirections()}「評価」タブの散布図とは別に、直前の実験の結果だけを表示します。`),
         ...(incomplete ? [createTextElement("p", "quality-panel-note is-warning", incomplete)] : []),
         scatter,
         ...(averages.length > 0 ? [createTable("設定の値ごとの平均", ["設定", "件数", ...metricList.map(({ name }) => name)], averages)] : [])
@@ -302,7 +356,7 @@ async function runAllCombinationsExperiment()
             if (!result.success && result.message === connectionErrorMessage) throw new Error(result.message);
             results.push({
                 option,
-                metrics: result.success ? getVisualizationQualityMetrics({ body: result.responseJson }) : null,
+                metrics: result.success ? getVisualizationQualityMetrics({ body: result.responseJson }, mode.metrics.includes("stress")) : null,
                 seed: result.responseJson?.seed,
                 elapsedMs
             });

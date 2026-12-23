@@ -9,7 +9,7 @@ export async function renderDatasetInfo()
 {
     const details = find("#dataset-info", HTMLDetailsElement);
     const query = currentCollection ? `?collection=${encodeURIComponent(currentCollection)}` : "";
-    find("#map-link", HTMLAnchorElement).href = `./map.html${query}`;
+    document.querySelector("#map-link")?.setAttribute("href", `./map.html${query}`);
     details.addEventListener("keydown", (event) => {
         if (event.key !== "Escape") return;
         details.open = false;

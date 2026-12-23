@@ -216,3 +216,33 @@ body ::-webkit-scrollbar-thumb:hover {
     align-items: center;
     gap: 8px;
 }
+/* モードの切り替え */
+.mode-links {
+    display: flex;
+    margin-right: auto;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    overflow: hidden;
+}
+.mode-links a {
+    padding: 8px 14px;
+    color: var(--text-sub);
+    font-size: 13px;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+.mode-links a + a {
+    border-left: 1px solid var(--border-strong);
+}
+.mode-links a:hover {
+    background: var(--hover);
+    text-decoration: none;
+}
+.mode-links a[aria-current="page"] {
+    background: var(--accent-dark);
+    color: #ffffff;
+    font-weight: 700;
+}
+.mode-links a:focus-visible {
+    outline-offset: -3px;
+}

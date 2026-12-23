@@ -1,0 +1,44 @@
+<div class="compare-panel">
+    <h3>多数のクエリで方法を比べる</h3>
+    <p class="compare-note">論文にない、追加の検討です。検索対象のデータから無作為に文書を選んでクエリを自動で作り、方法ごとの平均を比べます。計算による測定で、人による評価ではありません。上に表示中の図と通信ログには影響しません。</p>
+    <div class="study-fields">
+        <label for="trial-kind">実験</label>
+        <select id="trial-kind" class="ranking-select"></select>
+    </div>
+    <p id="trial-about" class="compare-note"></p>
+    <div class="study-fields">
+        <label for="trial-count">クエリの数</label>
+        <input type="number" id="trial-count" min="1" max="1000" value="100">
+        <label for="trial-seed">乱数の種</label>
+        <input type="number" id="trial-seed" min="0" max="4294967295" value="1">
+        <span class="trial-option" data-kind="reading">
+            <label for="trial-topics">1つのクエリの話題の数</label>
+            <select id="trial-topics" class="ranking-select">
+                <option value="1">1個</option>
+                <option value="2" selected>2個</option>
+                <option value="3">3個</option>
+            </select>
+        </span>
+        <span class="trial-option" data-kind="keywords">
+            <label for="trial-ranking">検索方法</label>
+            <select id="trial-ranking" class="ranking-select">
+                <option value="TFIDF">TF-IDF（論文）</option>
+                <option value="BM25">BM25</option>
+                <option value="HYBRID">BM25＋意味</option>
+            </select>
+        </span>
+        <span class="trial-option" data-kind="search">
+            <label for="trial-half">クエリにする部分</label>
+            <select id="trial-half" class="ranking-select">
+                <option value="">冒頭の40文字</option>
+                <option value="half">前半</option>
+            </select>
+        </span>
+    </div>
+    <div class="query-actions">
+        <button type="button" id="run-trial" class="button is-primary">実験する</button>
+        <button type="button" id="cancel-trial" class="button" hidden>中止</button>
+    </div>
+    <p id="trial-status" class="generation-status" role="status"></p>
+</div>
+<section id="trial-result" class="compare-panel" aria-labelledby="trial-result-title" hidden></section>

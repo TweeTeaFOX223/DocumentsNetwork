@@ -2,7 +2,10 @@
 !app
 app/target
 !client/index.html
+!client/paper.html
+!client/new.html
 !client/map.html
+!client/parts
 !client/css
 !client/js
 !client/vendor

@@ -78,10 +78,11 @@ export function setupGuides()
     bindModal("architecture", renderArchitectureMermaid);
 }
 
-/* ボタンで開き、閉じるボタン、背景、Escapeキーで閉じる画面を設定する関数 */
+/* ボタンで開き、閉じるボタン、背景、Escapeキーで閉じる画面を設定する関数。ボタンのないページでは何もしない */
 function bindModal(name, onOpen = () => {})
 {
-    const openButton = document.querySelector(`#open-${name}-guide`);
+    const openButton = /** @type {HTMLButtonElement | null} */ (document.querySelector(`#open-${name}-guide`));
+    if (!openButton) return;
     const closeButton = document.querySelector(`#close-${name}-guide`);
     const modal = document.querySelector(`#${name}-modal`);
 

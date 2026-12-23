@@ -232,8 +232,7 @@ function showLayoutComparison(outcomes, option)
     const done = outcomes.filter((outcome) => outcome.result);
     const extra = describeExtraConditions(option);
     const points = done.flatMap(({ text, result }) => result.map((cell) => ({
-        cv: cell.cv,
-        overlapPairs: cell.overlapPairs,
+        values: { cv: cell.cv, overlapPairs: cell.overlapPairs },
         fileName: text.name,
         settings: toSettingValues({ ...option, visual: cell.visual, weightedEdges: option.weightedEdges && springVisuals.includes(cell.visual) }),
         isLatest: false

@@ -6,6 +6,7 @@ import { setLatestGraphInfo } from "./export.js";
 import { clearGraph } from "./graph.js";
 import { fitGraphHeight, setGraphWorkspaceLocked } from "./layout.js";
 import { updateLogGeneration } from "./log.js";
+import { updateModeLinks } from "./mode.js";
 import { getQueryInput } from "./query.js";
 import { createRequestPayload, generateNetWork, getWakachiSentence, validateUploadDocument } from "./request.js";
 import { store } from "./store.js";
@@ -87,14 +88,10 @@ export function updateFormState()
         ...(option.keepAspect ? ["縦横比を保つ"] : []),
         ...(option.removeOverlaps ? ["重なり除去"] : [])
     ].join("・");
-    const canWeight = springVisuals.includes(option.visual);
-    find("#weighted-edges", HTMLInputElement).disabled = !canWeight;
-    const weightedNote = document.querySelector("#weighted-edges-note");
-    weightedNote.hidden = canWeight && !option.weightedEdges;
-    weightedNote.textContent = canWeight
-        ? "KKCE、「縦横比を保つ」、「配置後に重なりを除去」と一緒に使うのがおすすめです。図の引き伸ばしや丸の重なりで、長さの違いが分かりにくくなるのを防げます。"
-        : "「似ているほど線を短くする」は、KKとKKCEだけで使えます。";
-    document.querySelector("#open-in-map").hidden = !query.text.trim();
+    updateWeightedEdges(option);
+    updateModeLinks(query);
+    const mapButton = /** @type {HTMLButtonElement | null} */ (document.querySelector("#open-in-map"));
+    if (mapButton) mapButton.hidden = !query.text.trim();
 
     let change = "";
     if (shown && shown.text !== query.text) change = "文章";
@@ -102,6 +99,20 @@ export function updateFormState()
     const notice = document.querySelector("#generation-stale");
     notice.hidden = !change;
     notice.textContent = change ? `${change}を変更しました。もう一度生成すると、図に反映されます。` : "";
+}
+
+/* 「似ているほど線を短くする」を選べるかどうかと、その説明を表示する関数 */
+function updateWeightedEdges(option)
+{
+    const input = /** @type {HTMLInputElement | null} */ (document.querySelector("#weighted-edges"));
+    if (!input) return;
+    const canWeight = springVisuals.includes(option.visual);
+    input.disabled = !canWeight;
+    const weightedNote = document.querySelector("#weighted-edges-note");
+    weightedNote.hidden = canWeight && !option.weightedEdges;
+    weightedNote.textContent = canWeight
+        ? "KKCE、「縦横比を保つ」、「配置後に重なりを除去」と一緒に使うのがおすすめです。図の引き伸ばしや丸の重なりで、長さの違いが分かりにくくなるのを防げます。"
+        : "「似ているほど線を短くする」は、KKとKKCEだけで使えます。";
 }
 
 /* 設定が同じかどうかを比べるための文字列。単語の重みは、変えた順番によらず同じにする */

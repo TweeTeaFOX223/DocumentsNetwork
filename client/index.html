@@ -1,39 +1,18 @@
 <!DOCTYPE html>
 <html lang="ja">
     <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <!-- include: parts/head.html -->
         <title>DocumentsNetwork - 似ている文書をネットワーク図で探す</title>
-        <link rel="icon" href="data:,">
-        <link rel="stylesheet" href="./css/base.css">
-        <link rel="stylesheet" href="./css/form.css">
-        <link rel="stylesheet" href="./css/graph.css">
-        <link rel="stylesheet" href="./css/documents.css">
-        <link rel="stylesheet" href="./css/panels.css">
-        <link rel="stylesheet" href="./css/compare.css">
-        <script type="module" src="./js/main.js"></script>
     </head>
-    <body>
+    <body data-mode="full">
         <header class="app-header">
             <div class="app-heading">
                 <h1 class="app-title">DocumentsNetwork</h1>
                 <p class="app-subtitle">入力した文章に似ている文書を探し、ネットワーク図で表示します</p>
             </div>
+            <!-- include: parts/modes.html -->
             <div class="app-links">
-                <details id="dataset-info" class="dataset-info" hidden>
-                    <summary class="button is-basic"><span id="dataset-summary">データ</span></summary>
-                    <div class="dataset-panel" role="region" aria-labelledby="dataset-summary">
-                        <div id="collection-row" class="collection-row" hidden>
-                            <label for="collection-select">検索対象</label>
-                            <select id="collection-select"></select>
-                        </div>
-                        <div id="sample-list" class="sample-list" hidden></div>
-                        <p id="sample-hint" class="dataset-panel-note" hidden>官公庁のFAQ、英語の議論文、長文の論文と報告書は、アプリを <code>--samples</code> 付きで起動すると自動で取得し、ここで切り替えられます。</p>
-                        <dl id="dataset-facts" class="dataset-facts"></dl>
-                        <div id="dataset-warnings"></div>
-                        <p class="dataset-panel-note">データの形式と検証の内容は、説明書の「データの用意」（docs/data.md）で説明しています。サーバーを起動せずに検証だけ行うには、<code>documents-network check</code> を使います。</p>
-                    </div>
-                </details>
+                <!-- include: parts/dataset.html -->
                 <button id="open-usage-guide" class="button is-basic" type="button">使い方</button>
                 <button id="open-architecture-guide" class="button is-basic" type="button">アプリのシーケンス図</button>
                 <a id="map-link" class="button is-basic" href="./map.html">コーパス全体の地図（おまけ）</a>
@@ -43,29 +22,10 @@
         <main class="app-body">
             <!-- クエリ文書の入力と設定 -->
             <form id="box-form" novalidate>
-                <label class="form-heading" for="query-text">クエリ文書</label>
-                <textarea id="query-text" placeholder="似ている文書を探したい文章を入力" aria-describedby="query-source generation-status"></textarea>
-                <p id="query-source" class="query-source">ファイルのドロップもできます</p>
-                <nav id="query-trail" class="query-trail" aria-label="たどった文書" hidden></nav>
-                <div class="query-actions">
-                    <button type="button" id="open-query-file" class="sub-button">ファイルを読み込む</button>
-                    <input type="file" id="query-file" accept=".csv,.txt,text/csv,text/plain" hidden>
-                </div>
-                <div id="sample-queries" class="query-actions" role="group" aria-label="サンプルの文章"></div>
-                <button id="generate-button" class="button is-primary generate-button" type="submit">グラフを生成</button>
-                <span id="generation-status" class="generation-status" role="status"></span>
-                <p id="generation-stale" class="generation-stale" role="status" hidden></p>
+                <!-- include: parts/query.html -->
                 <button type="button" id="open-in-map" class="sub-button open-in-map" hidden>この文章を地図で見る</button>
 
-                <details id="word-weights" class="word-weights" hidden>
-                    <summary>単語の重み<span id="word-weights-count"></span></summary>
-                    <div class="word-weights-body">
-                        <p class="option-note">検索に使う単語を選び直せます。文章を変えると、すべて「普通」に戻ります。</p>
-                        <ul id="word-weight-list" class="word-weight-list"></ul>
-                        <button type="submit" class="sub-button">この重みで生成</button>
-                        <button type="button" id="reset-word-weights" class="sub-button">すべて普通に戻す</button>
-                    </div>
-                </details>
+                <!-- include: parts/word-weights.html -->
 
                 <details id="option-details" class="option-details">
                     <summary>詳しい設定<span id="option-summary" class="option-summary"></span></summary>
@@ -118,41 +78,13 @@
                             </div>
                             <p class="option-note">図全体で色分けに使う単語をまとめて選び、1つの色に集まりにくくします。</p>
                         </fieldset>
-                        <fieldset class="option-group">
-                            <legend class="form-heading">検索件数（推奨は100件）</legend>
-                            <p class="option-note">入力した文章も1件と数えます。100件なら、似ている文書は最大99件です。</p>
-                            <div class="option-list is-row">
-                                <label class="option-item"><input type="radio" name="num-k" value="50">50</label>
-                                <label class="option-item"><input type="radio" name="num-k" value="100" checked>100</label>
-                                <label class="option-item"><input type="radio" name="num-k" value="150">150</label>
-                                <label class="option-item"><input type="radio" name="num-k" value="200">200</label>
-                            </div>
-                        </fieldset>
+                        <!-- include: parts/search-count.html -->
                     </div>
                 </details>
             </form>
 
             <div class="app-main">
-                <section id="graph-workspace" class="graph-workspace is-locked" aria-label="ネットワーク図">
-                    <!-- categories -->
-                    <section id="box-category"></section>
-
-                    <!-- color control -->
-                    <section id="box-color-control" class="container-color-control"></section>
-
-                    <!-- network + document details -->
-                    <section id="box-network-layout" class="network-layout mode-side">
-                        <section id="box-network" class="container-network"></section>
-                        <section id="box-network-splitter" aria-label="グラフと文書の幅を変更"></section>
-                        <section id="box-description-pane">
-                            <h2 class="pane-title">文書の内容</h2>
-                            <section id="box-document-detail"></section>
-                        </section>
-                    </section>
-                    <section id="box-network-height-splitter" aria-label="グラフの高さを変更"></section>
-                    <div id="selection-announcement" class="sr-only" role="status"></div>
-                </section>
-
+                <!-- include: parts/workspace.html -->
                 <div class="tab-list" role="tablist" aria-label="グラフの詳細">
                     <button type="button" id="tab-quality" class="tab-button" role="tab" aria-selected="true" aria-controls="box-quality">評価</button>
                     <button type="button" id="tab-log" class="tab-button" role="tab" aria-selected="false" aria-controls="box-log" tabindex="-1">ログ・実験</button>
@@ -161,156 +93,14 @@
                 </div>
                 <section id="box-quality" class="tab-panel" role="tabpanel" aria-labelledby="tab-quality"></section>
                 <section id="box-log" class="tab-panel" role="tabpanel" aria-labelledby="tab-log" hidden>
-                    <div class="debug-panel">
-                        <div class="debug-panel-header">
-                            <h3>通信ログ</h3>
-                            <div class="query-actions">
-                                <button type="button" class="button is-primary" id="save-latest-log">最新のログを保存</button>
-                                <button type="button" class="button is-primary" id="save-all-logs">すべてのログを保存 (0)</button>
-                            </div>
-                        </div>
-                        <div class="debug-panel-note">
-                            サーバー（Rust）とのリクエストとレスポンスを記録します。<br>
-                            グラフ生成の記録を含むログを、JSONファイルで保存できます。
-                        </div>
-                        <div class="debug-columns">
-                            <div>
-                                <h4>リクエスト</h4>
-                                <pre id="debug-request" class="debug-pre"></pre>
-                            </div>
-                            <div>
-                                <h4>レスポンス</h4>
-                                <pre id="debug-response" class="debug-pre"></pre>
-                            </div>
-                        </div>
-                        <h4>グラフ生成</h4>
-                        <pre id="debug-generation" class="debug-pre"></pre>
-                        <h4>説明語の一覧</h4>
-                        <pre id="debug-category-summary" class="debug-pre"></pre>
-                        <h4>エラー</h4>
-                        <pre id="debug-error" class="debug-pre"></pre>
-                        <div class="experiment-feature-block">
-                            <h3>全設定の実験</h3>
-                            <p class="experiment-feature-note">
-                                実験用機能です。入力中のクエリ文書で、設定のすべての組み合わせの図を作り、評価の値を比べます。終わると、この下に結果の散布図と表を表示します。
-                            </p>
-                            <fieldset class="compare-source">
-                                <legend>試す設定</legend>
-                                <label class="option-item"><input type="radio" name="experiment-scope" value="paper">論文の方法だけ（48通り）</label>
-                                <label class="option-item"><input type="radio" name="experiment-scope" value="basic" checked>配置方法、グラフの種類、検索件数（112通り） <span class="option-badge is-extra">論文外を含む</span></label>
-                                <label class="option-item"><input type="radio" name="experiment-scope" value="all"><span>論文外の設定もすべて（<span id="experiment-all-count"></span>通り）</span> <span class="option-badge is-extra">論文外を含む</span></label>
-                                <p id="experiment-plan" class="experiment-feature-note"></p>
-                            </fieldset>
-                            <div class="option-list">
-                                <label class="option-item"><input type="checkbox" id="experiment-save-zip" checked>図と通信ログをZIPで保存する</label>
-                            </div>
-                            <button type="button" class="button is-primary experiment-run-button" id="run-all-combinations"></button>
-                            <div id="experiment-results" class="experiment-results" hidden></div>
-                        </div>
-                    </div>
+                    <!-- include: parts/log.html -->
                 </section>
                 <section id="box-compare" class="tab-panel" role="tabpanel" aria-labelledby="tab-compare" hidden>
-                    <div class="compare-panel">
-                        <h3>手法の比較</h3>
-                        <p class="compare-note">元になった研究の2つの実験と同じ形の比較を、このデータで行います。1つの文章だけで配置方法を見比べることもできます。上に表示中の図と通信ログには影響しません。</p>
-                        <fieldset class="compare-source">
-                            <legend>使う文章</legend>
-                            <label class="option-item"><input type="radio" name="compare-source" value="input" checked>入力中の文章</label>
-                            <label class="option-item"><input type="radio" name="compare-source" value="random">検索対象のデータから無作為に選ぶ</label>
-                            <div class="compare-source-detail" data-source="random" hidden>
-                                <label for="compare-count">文章の数</label>
-                                <input type="number" id="compare-count" min="1" max="20" value="8">
-                                <button type="button" id="compare-reshuffle" class="sub-button" hidden>選び直す</button>
-                                <span class="option-note">2つの比較には、同じ文章を使います。</span>
-                            </div>
-                            <label class="option-item"><input type="radio" name="compare-source" value="files">ファイルを選ぶ</label>
-                            <div class="compare-source-detail" data-source="files" hidden>
-                                <label class="sr-only" for="compare-files">比較に使うファイル</label>
-                                <input type="file" id="compare-files" accept=".csv,.txt,text/csv,text/plain" multiple>
-                                <span class="option-note">1つのファイルを1つの文章として使います。20個まで選べます。</span>
-                            </div>
-                        </fieldset>
-                        <div class="query-actions">
-                            <button type="button" id="run-layout-comparison" class="button is-primary">配置方法を比べる</button>
-                            <button type="button" id="run-concentration" class="button is-primary">単語の集まり方を比べる</button>
-                            <button type="button" id="cancel-comparison" class="button" hidden>中止</button>
-                        </div>
-                        <p id="compare-status" class="generation-status" role="status"></p>
-                    </div>
-                    <section id="layout-comparison" class="compare-panel" aria-labelledby="layout-comparison-title" hidden></section>
-                    <section id="concentration" class="compare-panel" aria-labelledby="concentration-title" hidden></section>
+                    <!-- include: parts/compare.html -->
                 </section>
                 <section id="box-study" class="tab-panel" role="tabpanel" aria-labelledby="tab-study" hidden>
-                    <div class="compare-panel">
-                        <h3>多数のクエリで方法を比べる</h3>
-                        <p class="compare-note">論文にない、追加の検討です。検索対象のデータから無作為に文書を選んでクエリを自動で作り、方法ごとの平均を比べます。計算による測定で、人による評価ではありません。上に表示中の図と通信ログには影響しません。</p>
-                        <div class="study-fields">
-                            <label for="trial-kind">実験</label>
-                            <select id="trial-kind" class="ranking-select"></select>
-                        </div>
-                        <p id="trial-about" class="compare-note"></p>
-                        <div class="study-fields">
-                            <label for="trial-count">クエリの数</label>
-                            <input type="number" id="trial-count" min="1" max="1000" value="100">
-                            <label for="trial-seed">乱数の種</label>
-                            <input type="number" id="trial-seed" min="0" max="4294967295" value="1">
-                            <span class="trial-option" data-kind="reading">
-                                <label for="trial-topics">1つのクエリの話題の数</label>
-                                <select id="trial-topics" class="ranking-select">
-                                    <option value="1">1個</option>
-                                    <option value="2" selected>2個</option>
-                                    <option value="3">3個</option>
-                                </select>
-                            </span>
-                            <span class="trial-option" data-kind="keywords">
-                                <label for="trial-ranking">検索方法</label>
-                                <select id="trial-ranking" class="ranking-select">
-                                    <option value="TFIDF">TF-IDF（論文）</option>
-                                    <option value="BM25">BM25</option>
-                                    <option value="HYBRID">BM25＋意味</option>
-                                </select>
-                            </span>
-                            <span class="trial-option" data-kind="search">
-                                <label for="trial-half">クエリにする部分</label>
-                                <select id="trial-half" class="ranking-select">
-                                    <option value="">冒頭の40文字</option>
-                                    <option value="half">前半</option>
-                                </select>
-                            </span>
-                        </div>
-                        <div class="query-actions">
-                            <button type="button" id="run-trial" class="button is-primary">実験する</button>
-                            <button type="button" id="cancel-trial" class="button" hidden>中止</button>
-                        </div>
-                        <p id="trial-status" class="generation-status" role="status"></p>
-                    </div>
-                    <section id="trial-result" class="compare-panel" aria-labelledby="trial-result-title" hidden></section>
-                    <div class="compare-panel">
-                        <h3>文書以外のグラフでの配置の比較</h3>
-                        <p class="compare-note">論文にない、追加の検討です。人間関係や回路などのグラフを、論文の配置方法、追加した混合法（KKCE）、ほかの研究の方法（ストレス最小化法、t-FDP）で描き、同じ指標で比べます。上に表示中の図と通信ログには影響しません。</p>
-                        <p class="compare-note">公開グラフ15種類で測ると、KKCEはKKより、線で結ばれた点を近くに置けました（近傍の保存率の平均0.407→0.464）。ただし、t-FDPは0.640で、KKCEを上回りました。グラフ上の距離の正確さ（ストレス）では、KKCEがt-FDPを上回りました。</p>
-                        <div class="study-fields">
-                            <label for="study-graph">グラフ</label>
-                            <select id="study-graph" class="ranking-select"></select>
-                            <label for="study-seed">乱数の種</label>
-                            <input type="number" id="study-seed" min="0" max="4294967295" value="1">
-                        </div>
-                        <div id="study-own" hidden>
-                            <label for="study-edges">線の一覧</label>
-                            <textarea id="study-edges" rows="6" spellcheck="false" placeholder="東京,大阪&#10;大阪,京都&#10;京都,東京"></textarea>
-                            <span class="option-note">1行に1本ずつ、結ぶ2つの点の名前を、カンマ、タブ、空白のいずれかで区切って入力します。点は500個、線は5,000本までです。3列目より後は使いません。</span>
-                        </div>
-                        <fieldset class="compare-source">
-                            <legend>配置方法</legend>
-                            <div id="study-methods"></div>
-                        </fieldset>
-                        <div class="query-actions">
-                            <button type="button" id="run-study" class="button is-primary">配置を比べる</button>
-                            <button type="button" id="cancel-study" class="button" hidden>中止</button>
-                        </div>
-                        <p id="study-status" class="generation-status" role="status"></p>
-                    </div>
-                    <section id="study-result" class="compare-panel" aria-labelledby="study-result-title" hidden></section>
+                    <!-- include: parts/trial.html -->
+                    <!-- include: parts/study.html -->
                 </section>
             </div>
         </main>
@@ -322,20 +112,13 @@
                     <button id="close-usage-guide" class="button" type="button">閉じる</button>
                 </div>
                 <div class="usage-body">
-                    <h4>基本の流れ</h4>
-                    <ol>
-                        <li>「クエリ文書」に、探したい内容の文章を入力します。「例」のボタンを押すと、サンプルの文章が入ります。</li>
-                        <li>「グラフを生成」を押します。設定は、最初から推奨のものが選ばれています。</li>
-                        <li>図の丸か「検索結果」の文書を選ぶと、似ている理由になった単語と本文が表示されます。</li>
-                        <li>さらに調べるときは、「この文書に似た文書を探す」を押すか、「単語の重み」で単語を除いたり重視したりします。</li>
-                    </ol>
-                    <h4>図の見方</h4>
+                    <!-- include: parts/usage-basic.html -->
+                    <h4>モード</h4>
                     <dl class="usage-list">
-                        <dt>丸</dt><dd>1つの文書。赤い枠の丸は、入力した文章です。</dd>
-                        <dt>丸の色</dt><dd>説明語（入力した文章と似ている理由になった単語のうち、割合が最も大きいもの）。図の上の凡例を押すと、その説明語の文書だけを強調します。</dd>
-                        <dt>線</dt><dd>似ている理由が近い文書同士のつながり。</dd>
+                        <dt>全部入り</dt><dd>この画面。元になった研究の方法と、このアプリで追加した方法を、すべて試せます。</dd>
+                        <dt>元論文だけ</dt><dd>元になった研究の手法と評価指標だけを試す画面です。</dd>
+                        <dt>新規</dt><dd>追加した方法のうち、測定で有望だった手法と評価指標だけを試す画面です。</dd>
                     </dl>
-                    <p>図は、ホイールで拡大・縮小、ドラッグで移動できます。</p>
                     <h4>詳しい設定</h4>
                     <dl class="usage-list">
                         <dt>配置方法</dt><dd>丸をどこに置くかの計算方法。生成のたびに図の形が変わるのを防ぐには、「図の形を安定させる」を選びます。条件を変えたときも、同じ文書が近い位置に残りやすくなります。文書同士がどれくらい似ているかを線の長さで見分けるには、「似ているほど線を短くする」を選びます。</dd>
@@ -398,47 +181,6 @@
             </div>
         </section>
 
-        <!-- mapping box-categories -->
-        <template id="template-category">
-            <button type="button" class="legend-item" aria-pressed="false"><span class="legend-dot"></span><span class="legend-name"></span></button>
-        </template>
-
-        <!-- mapping box-network -->
-        <template id="template-network">
-            <svg
-                xmlns="http://www.w3.org/2000/svg"
-                xmlns:xlink="http://www.w3.org/1999/xlink"
-                class="network-svg"
-            >
-            </svg>
-        </template>
-
-        <!-- mapping box-document-detail -->
-        <template id="template-document-detail">
-            <div class="document-columns">
-                <div id="template-query-column">
-                    <div id="template-query-document" class="document-card">
-                        <p class="doc-text"></p>
-                    </div>
-                </div>
-                <div id="template-doc-splitter" aria-label="resize query and similar ratio"></div>
-                <div id="template-similar-column">
-                    <div id="template-similar-document" class="document-card">
-                        <div class="doc-tabs" role="tablist" aria-label="文書の情報">
-                            <button type="button" id="doc-tab-results" class="doc-tab" role="tab" aria-selected="true" aria-controls="doc-panel-results">検索結果</button>
-                            <button type="button" id="doc-tab-text" class="doc-tab" role="tab" aria-selected="false" aria-controls="doc-panel-text" tabindex="-1">選択中の文書</button>
-                            <button type="button" id="doc-tab-neighbors" class="doc-tab" role="tab" aria-selected="false" aria-controls="doc-panel-neighbors" tabindex="-1">つながる文書</button>
-                        </div>
-                        <section id="doc-panel-results" class="doc-tab-panel" role="tabpanel" aria-labelledby="doc-tab-results"></section>
-                        <section id="doc-panel-text" class="doc-tab-panel" role="tabpanel" aria-labelledby="doc-tab-text" hidden>
-                            <p class="document-placeholder">グラフのノードか検索結果の文書を選ぶと、ここに内容が表示されます。</p>
-                        </section>
-                        <section id="doc-panel-neighbors" class="doc-tab-panel" role="tabpanel" aria-labelledby="doc-tab-neighbors" hidden>
-                            <p class="document-placeholder">グラフのノードか検索結果の文書を選ぶと、線でつながる文書がここに表示されます。</p>
-                        </section>
-                    </div>
-                </div>
-            </div>
-        </template>
+        <!-- include: parts/templates.html -->
     </body>
 </html>

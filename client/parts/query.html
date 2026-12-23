@@ -1,0 +1,12 @@
+<label class="form-heading" for="query-text">クエリ文書</label>
+<textarea id="query-text" placeholder="似ている文書を探したい文章を入力" aria-describedby="query-source generation-status"></textarea>
+<p id="query-source" class="query-source">ファイルのドロップもできます</p>
+<nav id="query-trail" class="query-trail" aria-label="たどった文書" hidden></nav>
+<div class="query-actions">
+    <button type="button" id="open-query-file" class="sub-button">ファイルを読み込む</button>
+    <input type="file" id="query-file" accept=".csv,.txt,text/csv,text/plain" hidden>
+</div>
+<div id="sample-queries" class="query-actions" role="group" aria-label="サンプルの文章"></div>
+<button id="generate-button" class="button is-primary generate-button" type="submit">グラフを生成</button>
+<span id="generation-status" class="generation-status" role="status"></span>
+<p id="generation-stale" class="generation-stale" role="status" hidden></p>

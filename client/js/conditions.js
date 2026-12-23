@@ -1,10 +1,36 @@
 // 検索条件の取得と、URLへの保存
 import { fetchDocument } from "./api.js";
-import { boostedWeight, connectionErrorMessage, rankingLabelMap, springVisuals, typedQueryName } from "./constants.js";
-import { find } from "./dom.js";
+import { boostedWeight, connectionErrorMessage, springVisuals, typedQueryName } from "./constants.js";
 import { setGenerationStatus, updateFormState } from "./generation.js";
 import { loadQuery, submitQuery } from "./query.js";
 import { store } from "./store.js";
+
+/** 入と切の設定。idは入力欄、paramとonはURLでの名前と値。ページに入力欄がない設定は、切とみなす */
+const toggles = [
+    { key: "removeOverlaps", id: "remove-overlaps", param: "overlap", on: "remove" },
+    { key: "keepAspect", id: "keep-aspect", param: "aspect", on: "keep" },
+    { key: "stableLayout", id: "stable-layout", param: "shape", on: "stable" },
+    { key: "distinctKeywords", id: "distinct-keywords", param: "keyword", on: "distinct" },
+    { key: "blendSimilarity", id: "blend-similarity", param: "link", on: "blend" },
+    { key: "weightedEdges", id: "weighted-edges", param: "length", on: "similarity" },
+    { key: "splitTopics", id: "split-topics", param: "topic", on: "split" }
+];
+const getToggle = ({ id }) => /** @type {HTMLInputElement | null} */ (document.getElementById(id));
+
+/* このページで選べる、入と切の設定かどうか */
+export function isToggleOffered(key)
+{
+    return getToggle(toggles.find((toggle) => toggle.key === key)) !== null;
+}
+
+/* 選んでいる値を返す関数。ページに選択肢がないときは、決まった値を返す */
+function getRadioValue(name, fallback)
+{
+    const radio = /** @type {HTMLInputElement | null} */ (document.querySelector(`input[name="${name}"]:checked`));
+    return radio?.value ?? fallback;
+}
+
+const getRankingSelect = () => /** @type {HTMLSelectElement | null} */ (document.querySelector("#ranking"));
 
 // URLに文章を残す長さの上限(文字数)。日本語は1文字がURLの9文字になる
 export const maxUrlTextLength = 1000;
@@ -12,19 +38,20 @@ export const maxUrlTextLength = 1000;
 /* 画面で選んでいる条件を返す関数 */
 export function getNetworkOption(query)
 {
-    const visual = find('input[name="visual"]:checked', HTMLInputElement).value;
+    const visual = getRadioValue("visual", "KK");
+    const checked = Object.fromEntries(toggles.map((toggle) => [toggle.key, getToggle(toggle)?.checked ?? false]));
     return {
         visual,
-        graph  : find('input[name="graph"]:checked', HTMLInputElement).value,
-        search : find('input[name="num-k"]:checked', HTMLInputElement).value,
-        removeOverlaps: find("#remove-overlaps", HTMLInputElement).checked,
-        keepAspect: find("#keep-aspect", HTMLInputElement).checked,
-        stableLayout: find("#stable-layout", HTMLInputElement).checked,
-        distinctKeywords: find("#distinct-keywords", HTMLInputElement).checked,
-        blendSimilarity: find("#blend-similarity", HTMLInputElement).checked,
-        weightedEdges: springVisuals.includes(visual) && find("#weighted-edges", HTMLInputElement).checked,
-        splitTopics: find("#split-topics", HTMLInputElement).checked,
-        ranking: find("#ranking", HTMLSelectElement).value,
+        graph  : getRadioValue("graph", "KNN"),
+        search : getRadioValue("num-k", "100"),
+        removeOverlaps: checked.removeOverlaps,
+        keepAspect: checked.keepAspect,
+        stableLayout: checked.stableLayout,
+        distinctKeywords: checked.distinctKeywords,
+        blendSimilarity: checked.blendSimilarity,
+        weightedEdges: springVisuals.includes(visual) && checked.weightedEdges,
+        splitTopics: checked.splitTopics,
+        ranking: getRankingSelect()?.value ?? "TFIDF",
         weights: Object.fromEntries(store.wordWeights),
         // 検索対象の文書をクエリ文書にしたときは、その文書自身を結果から除く
         excludeDocument: query.documentId || null
@@ -41,11 +68,13 @@ export async function renderRankings()
     } catch {
         return;
     }
-    const note = document.querySelector("#ranking-note");
     const isAvailable = rankings.includes("HYBRID");
     for (const id of ["ranking", "trial-ranking"]) {
-        find(`#${id} option[value="HYBRID"]`, HTMLOptionElement).disabled = !isAvailable;
+        const option = /** @type {HTMLOptionElement | null} */ (document.querySelector(`#${id} option[value="HYBRID"]`));
+        if (option) option.disabled = !isAvailable;
     }
+    const note = document.querySelector("#ranking-note");
+    if (!note) return;
     note.textContent = isAvailable ? "" : "「BM25＋意味」は、起動時に --embedding でモデルを指定すると使えます。";
     note.hidden = isAvailable;
 }
@@ -54,13 +83,9 @@ export async function renderRankings()
 export function saveConditionsToUrl(query, option, isRestoring)
 {
     const params = new URLSearchParams({ visual: option.visual, graph: option.graph, num: option.search });
-    if (option.removeOverlaps) params.set("overlap", "remove");
-    if (option.keepAspect) params.set("aspect", "keep");
-    if (option.stableLayout) params.set("shape", "stable");
-    if (option.distinctKeywords) params.set("keyword", "distinct");
-    if (option.blendSimilarity) params.set("link", "blend");
-    if (option.weightedEdges) params.set("length", "similarity");
-    if (option.splitTopics) params.set("topic", "split");
+    toggles.forEach(({ key, param, on }) => {
+        if (option[key]) params.set(param, on);
+    });
     if (option.ranking !== "TFIDF") params.set("ranking", option.ranking);
     Object.entries(option.weights).forEach(([word, weight]) => {
         params.append(weight === 0 ? "exclude" : "boost", word);
@@ -98,15 +123,16 @@ export async function restoreConditionsFromUrl()
         if (radio) radio.checked = true;
     });
     if (params.has("visual")) {
-        find("#remove-overlaps", HTMLInputElement).checked = params.get("overlap") === "remove";
-        find("#keep-aspect", HTMLInputElement).checked = params.get("aspect") === "keep";
-        find("#stable-layout", HTMLInputElement).checked = params.get("shape") === "stable";
-        find("#distinct-keywords", HTMLInputElement).checked = params.get("keyword") === "distinct";
-        find("#blend-similarity", HTMLInputElement).checked = params.get("link") === "blend";
-        find("#weighted-edges", HTMLInputElement).checked = params.get("length") === "similarity";
-        find("#split-topics", HTMLInputElement).checked = params.get("topic") === "split";
-        const ranking = params.get("ranking");
-        find("#ranking", HTMLSelectElement).value = Object.hasOwn(rankingLabelMap, ranking) ? ranking : "TFIDF";
+        toggles.forEach((toggle) => {
+            const input = getToggle(toggle);
+            if (input) input.checked = params.get(toggle.param) === toggle.on;
+        });
+        const select = getRankingSelect();
+        if (select) {
+            const options = [...select.options];
+            const option = options.find(({ value }) => value === (params.get("ranking") ?? "TFIDF"));
+            select.value = (option ?? options.find(({ defaultSelected }) => defaultSelected)).value;
+        }
     }
     updateFormState();
 
@@ -121,8 +147,11 @@ export async function restoreConditionsFromUrl()
     }
     if (!query?.text) return;
     loadQuery(query, Array.isArray(saved?.trail) ? saved.trail : []);
-    params.getAll("exclude").forEach((word) => store.wordWeights.set(word, 0));
-    params.getAll("boost").forEach((word) => store.wordWeights.set(word, boostedWeight));
+    // 単語の重みを変えられないページでは、URLに重みがあっても使わない
+    if (document.querySelector("#word-weights")) {
+        params.getAll("exclude").forEach((word) => store.wordWeights.set(word, 0));
+        params.getAll("boost").forEach((word) => store.wordWeights.set(word, boostedWeight));
+    }
     store.isRestoringConditions = true;
     submitQuery();
 }

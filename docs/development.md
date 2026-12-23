@@ -24,8 +24,10 @@
 | `app/src/trial.rs`     | 「追加の検討」タブ。多数のクエリを自動で作り、方法を比べる計算         |
 | `app/src/study.rs`     | 「追加の検討」タブ。文書以外のグラフの読み込みと配置、共起ネットワークの作成 |
 | `app/data/graphs.txt`  | 「追加の検討」タブで使う公開グラフと、作者が公開している配置の採点。出典とライセンスは `app/licenses/tsNET-graphs.txt` |
-| `client/index.html`、`client/map.html` | 検索結果の画面と、コーパス全体の地図の画面             |
-| `client/js`            | 画面のJavaScript（ESモジュール）。`main.js` が検索結果の画面、`map.js` が地図の入口。複数のモジュールで使う状態は `store.js` にまとめる。「手法の比較」タブは `compare.js`、「追加の検討」タブは `trial.js`（多数のクエリでの比較）と `study.js`（文書以外のグラフ）にある |
+| `client/index.html`、`client/paper.html`、`client/new.html` | 検索結果の画面。順に、全部入り、元論文だけ、新規のモード。選べる設定とタブの構成は、それぞれのHTMLに書く |
+| `client/parts`         | 3つのモードで共通の部品（HTML）。各ページの `<!-- include: parts/名前.html -->` の位置に、サーバーが差し込んで配信する |
+| `client/map.html`      | コーパス全体の地図の画面                                               |
+| `client/js`            | 画面のJavaScript（ESモジュール）。`main.js` が検索結果の画面（3つのモードで共通）、`map.js` が地図の入口。複数のモジュールで使う状態は `store.js` にまとめる。モードごとの評価指標と実験の範囲は `mode.js` にある。「手法の比較」タブは `compare.js`、「追加の検討」タブは `trial.js`（多数のクエリでの比較）と `study.js`（文書以外のグラフ）にある |
 | `client/css`           | 画面のCSS。色は `base.css` の変数で指定する                            |
 | `client/vendor`        | 画面で使うライブラリ（Mermaid）とフォント（Lato）。Mermaidは、使うときに読み込む |
 | `client/tests`         | 画面の操作テスト（Playwright）と、評価の計算のテスト                   |

@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ja">
+    <head>
+        <!-- include: parts/head.html -->
+        <title>元論文だけモード - DocumentsNetwork</title>
+    </head>
+    <body data-mode="paper">
+        <header class="app-header">
+            <div class="app-heading">
+                <h1 class="app-title">DocumentsNetwork</h1>
+                <p class="app-subtitle">元論文だけモード：元になった研究の手法と評価指標だけを試します</p>
+            </div>
+            <!-- include: parts/modes.html -->
+            <div class="app-links">
+                <!-- include: parts/dataset.html -->
+                <button id="open-usage-guide" class="button is-basic" type="button">使い方</button>
+            </div>
+        </header>
+
+        <main class="app-body">
+            <!-- クエリ文書の入力と設定 -->
+            <form id="box-form" novalidate>
+                <!-- include: parts/query.html -->
+                <details id="option-details" class="option-details">
+                    <summary>詳しい設定<span id="option-summary" class="option-summary"></span></summary>
+                    <div class="option-details-body">
+                        <fieldset class="option-group">
+                            <legend class="form-heading">配置方法</legend>
+                            <div class="option-list">
+                                <label class="option-item"><input type="radio" name="visual" value="KK" checked>ばねモデル法(KK) <span class="option-badge">推奨</span></label>
+                                <label class="option-item"><input type="radio" name="visual" value="CE">クロスエントロピー法(CE)</label>
+                                <label class="option-item"><input type="radio" name="visual" value="MDS">多次元尺度法(MDS)</label>
+                                <label class="option-item"><input type="radio" name="visual" value="SE">スペクトラル法(SE)</label>
+                            </div>
+                        </fieldset>
+                        <fieldset class="option-group">
+                            <legend class="form-heading">グラフの種類</legend>
+                            <div class="option-list">
+                                <label class="option-item"><input type="radio" name="graph" value="KNN" checked>K最近傍法(KNN) <span class="option-badge">推奨</span></label>
+                                <label class="option-item"><input type="radio" name="graph" value="MST">最小全域木(MST)</label>
+                                <label class="option-item"><input type="radio" name="graph" value="HML">MST-hML法(HML)</label>
+                            </div>
+                        </fieldset>
+                        <!-- include: parts/search-count.html -->
+                    </div>
+                </details>
+            </form>
+
+            <div class="app-main">
+                <!-- include: parts/workspace.html -->
+                <div class="tab-list" role="tablist" aria-label="グラフの詳細">
+                    <button type="button" id="tab-quality" class="tab-button" role="tab" aria-selected="true" aria-controls="box-quality">評価</button>
+                    <button type="button" id="tab-compare" class="tab-button" role="tab" aria-selected="false" aria-controls="box-compare" tabindex="-1">手法の比較</button>
+                    <button type="button" id="tab-log" class="tab-button" role="tab" aria-selected="false" aria-controls="box-log" tabindex="-1">ログ・実験</button>
+                </div>
+                <section id="box-quality" class="tab-panel" role="tabpanel" aria-labelledby="tab-quality"></section>
+                <section id="box-compare" class="tab-panel" role="tabpanel" aria-labelledby="tab-compare" hidden>
+                    <!-- include: parts/compare.html -->
+                </section>
+                <section id="box-log" class="tab-panel" role="tabpanel" aria-labelledby="tab-log" hidden>
+                    <!-- include: parts/log.html -->
+                </section>
+            </div>
+        </main>
+
+        <section id="usage-modal" class="architecture-modal" aria-hidden="true">
+            <div class="architecture-modal-dialog is-narrow" role="dialog" aria-modal="true" aria-labelledby="usage-modal-title">
+                <div class="architecture-modal-header">
+                    <div id="usage-modal-title" class="architecture-modal-title">使い方</div>
+                    <button id="close-usage-guide" class="button" type="button">閉じる</button>
+                </div>
+                <div class="usage-body">
+                    <!-- include: parts/usage-basic.html -->
+                    <h4>このモードで試せること</h4>
+                    <p>元になった研究の手法と評価指標だけを使います。検索方法はTF-IDFで、このアプリで追加した方法は選べません。</p>
+                    <h4>詳しい設定</h4>
+                    <dl class="usage-list">
+                        <dt>配置方法</dt><dd>丸をどこに置くかの計算方法。</dd>
+                        <dt>グラフの種類</dt><dd>どの文書同士を線で結ぶかの決め方。</dd>
+                        <dt>検索件数</dt><dd>図に表示する文書の数。入力した文章も1件と数えます。</dd>
+                    </dl>
+                    <h4>図の下のタブ</h4>
+                    <dl class="usage-list">
+                        <dt>評価</dt><dd>表示中の図の、線の長さのばらつき（cv）と、重なっている丸の組の数（on）を表示します。</dd>
+                        <dt>手法の比較</dt><dd>研究の2つの実験と同じ形の比較です。複数の文章で4つの配置方法を比べ、少ない単語に似ている理由が集まることを確かめます。</dd>
+                        <dt>ログ・実験</dt><dd>サーバーとの通信の記録と、48通りの設定の一括実行です。</dd>
+                    </dl>
+                </div>
+            </div>
+        </section>
+
+        <!-- include: parts/templates.html -->
+    </body>
+</html>

@@ -125,6 +125,7 @@ function renderQueryTrail()
 export function renderWordWeights()
 {
     const list = document.querySelector("#word-weight-list");
+    if (!list) return;
     list.replaceChildren(...store.queryWords.filter(({ share }) => share >= 0.0005).map(({ word, share }, index) => {
         const item = document.createElement("li");
         const label = createTextElement("label", "", word);
@@ -189,13 +190,13 @@ export function setupQueryForm()
     // 文章、設定、単語の重みのどれを変えたときにも、それぞれの処理の後で呼ばれる
     form.addEventListener("input", updateFormState);
     form.addEventListener("change", updateFormState);
-    form.querySelector("#open-in-map").addEventListener("click", () => {
+    form.querySelector("#open-in-map")?.addEventListener("click", () => {
         const { text, documentId } = getQueryInput();
         const hash = new URLSearchParams(documentId ? { doc: String(documentId) } : { text });
         const collection = currentCollection ? `?collection=${encodeURIComponent(currentCollection)}` : "";
         location.href = `./map.html${collection}#${hash}`;
     });
-    form.querySelector("#reset-word-weights").addEventListener("click", () => {
+    form.querySelector("#reset-word-weights")?.addEventListener("click", () => {
         store.wordWeights.clear();
         renderWordWeights();
         updateFormState();
