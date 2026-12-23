@@ -43,7 +43,9 @@ export async function renderRankings()
     }
     const note = document.querySelector("#ranking-note");
     const isAvailable = rankings.includes("HYBRID");
-    find('#ranking option[value="HYBRID"]', HTMLOptionElement).disabled = !isAvailable;
+    for (const id of ["ranking", "trial-ranking"]) {
+        find(`#${id} option[value="HYBRID"]`, HTMLOptionElement).disabled = !isAvailable;
+    }
     note.textContent = isAvailable ? "" : "「BM25＋意味」は、起動時に --embedding でモデルを指定すると使えます。";
     note.hidden = isAvailable;
 }

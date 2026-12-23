@@ -13,6 +13,7 @@ import { closeStackPopover } from "./overlay.js";
 import { setupQueryForm } from "./query.js";
 import { store } from "./store.js";
 import { setupStudy } from "./study.js";
+import { setupTrial } from "./trial.js";
 import { generateColorControl } from "./toolbar.js";
 
 setupQueryForm();
@@ -26,6 +27,7 @@ setupGuides();
 setupComparison();
 setupExperiment();
 setupStudy();
+setupTrial();
 renderDatasetInfo();
 setupLogPanel();
 fitGraphHeight();

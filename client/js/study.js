@@ -4,6 +4,7 @@ import { createCsvButton, createGraphFigure, createHeader, createTable } from ".
 import { connectionErrorMessage, visualLabelMap } from "./constants.js";
 import { createTextElement, find } from "./dom.js";
 import { getVisualizationQualityMetrics } from "./quality-metrics.js";
+import { currentCollection } from "./store.js";
 
 const methods = [
     { code: "KK", name: visualLabelMap.KK, isDefault: true },
@@ -27,6 +28,8 @@ const metrics = [
     { key: "cv", name: "cv", digits: 1 }
 ];
 const ownGraph = "";
+// 検索対象のデータから作る共起ネットワーク。公開グラフの名前には使われない文字にする
+const wordGraph = "@words";
 const nodeColor = "#1b64be";
 
 /** @typedef {{ code: string, name: string, values: Record<string, number>, reply?: import("./types.js").StudyReply }} Row */
@@ -67,6 +70,7 @@ async function loadSamples()
     }
     select.replaceChildren(
         ...samples.map(({ name, title, nodes, edges }) => new Option(`${title}（${name}、点${nodes}・線${edges}）`, name)),
+        new Option("検索対象のデータの共起ネットワーク（一緒に出てくる単語）", wordGraph),
         new Option("自分のグラフを入力する", ownGraph)
     );
     if (samples.some((sample) => sample.name === "lesmis")) select.value = "lesmis";
@@ -84,10 +88,11 @@ async function runStudy()
     const chosen = methods.filter(({ code }) => find(`#study-method-${code}`, HTMLInputElement).checked);
     const seed = Number(find("#study-seed", HTMLInputElement).value);
     const sample = samples.find(({ name }) => name === getSampleName());
-    const edges = find("#study-edges", HTMLTextAreaElement).value;
+    const isWords = getSampleName() === wordGraph;
+    let edges = find("#study-edges", HTMLTextAreaElement).value;
     if (chosen.length === 0) return setStatus("配置方法を1つ以上選んでください。", true);
     if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295) return setStatus("乱数の種は、0から4294967295までの整数にしてください。", true);
-    if (!sample && !edges.trim()) return setStatus("線の一覧を入力してください。", true);
+    if (!sample && !isWords && !edges.trim()) return setStatus("線の一覧を入力してください。", true);
 
     const controller = new AbortController();
     running = controller;
@@ -95,6 +100,10 @@ async function runStudy()
     /** @type {Row[]} */
     const rows = [];
     try {
+        if (isWords) {
+            setStatus("共起ネットワークを作っています…");
+            ({ edges } = await postJson("./api/study/words", { collection: currentCollection, seed }, controller.signal));
+        }
         // 計算時間を比べられるように、1つずつ計算する
         for (const { code, name } of chosen) {
             setStatus(`${rows.length + 1}/${chosen.length}「${name}」を計算しています…`);
@@ -111,7 +120,7 @@ async function runStudy()
         running = null;
         setRunning(false);
     }
-    if (rows.length > 0) showResult(rows, sample, seed);
+    if (rows.length > 0) showResult(rows, sample, seed, isWords);
 }
 
 function setRunning(isRunning)
@@ -121,7 +130,7 @@ function setRunning(isRunning)
 }
 
 /** @param {Row[]} rows */
-function showResult(rows, sample, seed)
+function showResult(rows, sample, seed, isWords)
 {
     const { nodes, edges, dropped } = rows[0].reply;
     /** @type {Row[]} */
@@ -136,9 +145,10 @@ function showResult(rows, sample, seed)
         all.map((row) => [row.name, ...metrics.map((metric) => formatMetric(metric, row.values[metric.key])), formatSeconds(row)]));
     markBest(table, all);
 
-    const title = sample ? sample.title : "入力したグラフ";
+    const title = sample ? sample.title : isWords ? "検索対象のデータの共起ネットワーク" : "入力したグラフ";
     const notes = [
         `${title}（点${nodes.length}・線${edges.length}）です。↑は大きいほど、↓は小さいほど良い指標で、太字は列の中で最も良い値です。丸にカーソルを当てると、同じ点と、線で結ばれた点をすべての図で強調します。`,
+        ...(isWords ? ["無作為に選んだ最大600件の文書でよく出る単語（最大120語）を、同じ文書に出る度合いの大きい順に、最大240本の線で結びました。乱数の種を変えると、使う文書が変わります。"] : []),
         ...(dropped > 0 ? [`線でつながっていない${dropped}個の点を除き、最も大きなつながりだけを描いています。`] : []),
         ...(published.length > 0 ? ["「作者が公開している配置」は、t-FDPの作者が公開しているtsNETとt-FDPの配置を、このアプリと同じ描画領域と定義で採点した値です（5回の平均）。「t-FDP」の行は、このアプリの実装による値です。"] : [])
     ];

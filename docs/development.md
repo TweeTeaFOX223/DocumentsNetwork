@@ -21,10 +21,11 @@
 | `app/src/layout.rs`    | 可視化手法（`SE` / `MDS` / `CE` / `KK`、論文外の `KKCE` / `SGD` / `TFDP`）、論文外の重なりの除去、縦横比の保持、図の形の安定化、類似度に応じた線の長さ |
 | `app/src/overview.rs`  | コーパス全体の地図（おまけ）。グラフの作成、配置、評価。`SGD` と `TFDP` の計算もここにある |
 | `app/src/topics.rs`    | 地図の話題の自動分けと名前付け                                         |
-| `app/src/study.rs`     | 「追加の検討」タブ。文書以外のグラフの読み込みと配置                   |
+| `app/src/trial.rs`     | 「追加の検討」タブ。多数のクエリを自動で作り、方法を比べる計算         |
+| `app/src/study.rs`     | 「追加の検討」タブ。文書以外のグラフの読み込みと配置、共起ネットワークの作成 |
 | `app/data/graphs.txt`  | 「追加の検討」タブで使う公開グラフと、作者が公開している配置の採点。出典とライセンスは `app/licenses/tsNET-graphs.txt` |
 | `client/index.html`、`client/map.html` | 検索結果の画面と、コーパス全体の地図の画面             |
-| `client/js`            | 画面のJavaScript（ESモジュール）。`main.js` が検索結果の画面、`map.js` が地図の入口。複数のモジュールで使う状態は `store.js` にまとめる。「手法の比較」タブは `compare.js`、「追加の検討」タブは `study.js` にある |
+| `client/js`            | 画面のJavaScript（ESモジュール）。`main.js` が検索結果の画面、`map.js` が地図の入口。複数のモジュールで使う状態は `store.js` にまとめる。「手法の比較」タブは `compare.js`、「追加の検討」タブは `trial.js`（多数のクエリでの比較）と `study.js`（文書以外のグラフ）にある |
 | `client/css`           | 画面のCSS。色は `base.css` の変数で指定する                            |
 | `client/vendor`        | 画面で使うライブラリ（Mermaid）とフォント（Lato）。Mermaidは、使うときに読み込む |
 | `client/tests`         | 画面の操作テスト（Playwright）と、評価の計算のテスト                   |
@@ -207,6 +208,36 @@ curl -X POST "http://localhost:3000/api/graph" \
 | `seed` | number | 任意 | 乱数の種（最初は1）。`SGD`、`TFDP`、`PMDS` では使わない |
 
 応答の `nodes` と `edges` は、点と線の座標です。`dropped` は除いた点の数、`seconds` は計算時間です。
+
+`POST /api/study/words` は、検索対象のデータから共起ネットワークを作ります。`collection`（省略時は `default`）と `seed` を送ると、`edges` に使える線の一覧を返します。
+
+## 多数のクエリで方法を比べるAPI
+「追加の検討」タブで使います。クエリは、検索対象の文書から `seed` で決まる順に選びます。`offset` を変えて少しずつ計算しても、まとめて計算した場合と同じ値になります。
+
+- URL: `http://localhost:3000/api/trial`
+- Method: `POST`
+- Content-Type: `application/json`
+
+| リクエスト | 型 | 必須 | 説明 |
+| ---------- | -- | ---- | ---- |
+| `kind` | string | 必須 | `reading`（読み方）、`split`（話題の分け方）、`layout`（配置方法）、`damage`（図を壊す）、`stability`（安定性）、`links`（線の結び方）、`keywords`（説明語）、`search`（検索方法）、`concentration`（類似貢献度の集中） |
+| `count` | number | 必須 | クエリの数（1〜500） |
+| `offset` | number | 任意 | 何番目のクエリから計算するか（最初は0） |
+| `seed` | number | 任意 | 乱数の種（最初は1） |
+| `collection` | string | 任意 | 検索対象のコレクション。省略時は `default` |
+| `topics` | number | 任意 | `reading` で、1つのクエリにつなぐ文書の数（1〜3。最初は2） |
+| `ranking` | string | 任意 | `keywords` で使う検索方法。`TFIDF`（最初の値）、`BM25`、`HYBRID` |
+| `half` | boolean | 任意 | `search` で、冒頭の40文字の代わりに前半をクエリにする |
+
+| 応答 | 型 | 説明 |
+| ---- | -- | ---- |
+| `rows` | array | 方法の名前 |
+| `metrics` | array | 指標。`name`、小数点以下の桁数 `digits`、割合かどうか `isPercent`、大きいほど良いか `isHigh`（決めない場合は `null`）、正解の決め方 `judge`（`auto`、`category`、`null`） |
+| `values` | array | クエリ、方法、指標の順に並ぶ値。測れない値は `null` |
+| `base` | number | 比べる基準にする行（0から始まる）。なければ `null` |
+| `contest` | number | 最も良い方法の割合を数える、先頭からの行の数。なければ `null` |
+| `skipped` | number | 条件に合わず、測らなかったクエリの数 |
+| `hasMore` | boolean | 使える文書が残っているかどうか |
 
 ## 入力サイズの制限
 サーバーが受け付けるリクエストは8MBまでです。画面では、送信前に次の上限を確認しています。

@@ -8,7 +8,7 @@ async function openStudy(page) {
 
 test("公開グラフを配置方法ごとに描き、評価を並べる", async ({ page }) => {
     await openStudy(page);
-    await expect(page.locator("#study-graph option")).toHaveCount(11);
+    await expect(page.locator("#study-graph option")).toHaveCount(12);
     await page.click("#run-study");
     await expect(page.locator("#study-status")).toHaveText("5種類の配置方法を計算しました。");
     await expect(page.locator("#study-result figcaption")).toHaveText([/^ばねモデル法/, /^ばねモデル＋CE混合/, /^クロスエントロピー法/, /^ストレス最小化法/, /^t-FDP/]);

@@ -242,8 +242,52 @@
                 </section>
                 <section id="box-study" class="tab-panel" role="tabpanel" aria-labelledby="tab-study" hidden>
                     <div class="compare-panel">
+                        <h3>多数のクエリで方法を比べる</h3>
+                        <p class="compare-note">論文にない、追加の検討です。検索対象のデータから無作為に文書を選んでクエリを自動で作り、方法ごとの平均を比べます。計算による測定で、人による評価ではありません。上に表示中の図と通信ログには影響しません。</p>
+                        <div class="study-fields">
+                            <label for="trial-kind">実験</label>
+                            <select id="trial-kind" class="ranking-select"></select>
+                        </div>
+                        <p id="trial-about" class="compare-note"></p>
+                        <div class="study-fields">
+                            <label for="trial-count">クエリの数</label>
+                            <input type="number" id="trial-count" min="1" max="1000" value="100">
+                            <label for="trial-seed">乱数の種</label>
+                            <input type="number" id="trial-seed" min="0" max="4294967295" value="1">
+                            <span class="trial-option" data-kind="reading">
+                                <label for="trial-topics">1つのクエリの話題の数</label>
+                                <select id="trial-topics" class="ranking-select">
+                                    <option value="1">1個</option>
+                                    <option value="2" selected>2個</option>
+                                    <option value="3">3個</option>
+                                </select>
+                            </span>
+                            <span class="trial-option" data-kind="keywords">
+                                <label for="trial-ranking">検索方法</label>
+                                <select id="trial-ranking" class="ranking-select">
+                                    <option value="TFIDF">TF-IDF（論文）</option>
+                                    <option value="BM25">BM25</option>
+                                    <option value="HYBRID">BM25＋意味</option>
+                                </select>
+                            </span>
+                            <span class="trial-option" data-kind="search">
+                                <label for="trial-half">クエリにする部分</label>
+                                <select id="trial-half" class="ranking-select">
+                                    <option value="">冒頭の40文字</option>
+                                    <option value="half">前半</option>
+                                </select>
+                            </span>
+                        </div>
+                        <div class="query-actions">
+                            <button type="button" id="run-trial" class="button is-primary">実験する</button>
+                            <button type="button" id="cancel-trial" class="button" hidden>中止</button>
+                        </div>
+                        <p id="trial-status" class="generation-status" role="status"></p>
+                    </div>
+                    <section id="trial-result" class="compare-panel" aria-labelledby="trial-result-title" hidden></section>
+                    <div class="compare-panel">
                         <h3>文書以外のグラフでの配置の比較</h3>
-                        <p class="compare-note">論文にない、追加の検討です。人間関係や回路などのグラフを、論文の配置方法、追加した混合法（KKCE）、ほかの研究の方法（ストレス最小化法、t-FDP）で描き、同じ指標で比べます。検索対象のデータ、上に表示中の図、通信ログは使いません。</p>
+                        <p class="compare-note">論文にない、追加の検討です。人間関係や回路などのグラフを、論文の配置方法、追加した混合法（KKCE）、ほかの研究の方法（ストレス最小化法、t-FDP）で描き、同じ指標で比べます。上に表示中の図と通信ログには影響しません。</p>
                         <p class="compare-note">公開グラフ15種類で測ると、KKCEはKKより、線で結ばれた点を近くに置けました（近傍の保存率の平均0.407→0.464）。ただし、t-FDPは0.640で、KKCEを上回りました。グラフ上の距離の正確さ（ストレス）では、KKCEがt-FDPを上回りました。</p>
                         <div class="study-fields">
                             <label for="study-graph">グラフ</label>
@@ -306,7 +350,7 @@
                         <dt>評価</dt><dd>表示中の図の見やすさを、数値で表示します。</dd>
                         <dt>ログ・実験</dt><dd>サーバーとの通信の記録と、設定の全組み合わせの一括実行です。</dd>
                         <dt>手法の比較</dt><dd>複数の文章で配置方法を比べ、少ない単語に似ている理由が集まることを確かめます。</dd>
-                        <dt>追加の検討</dt><dd>文書以外のグラフを、ほかの研究の方法も含めた配置方法で描いて比べます。自分のグラフも入力できます。</dd>
+                        <dt>追加の検討</dt><dd>検索対象のデータから多数のクエリを自動で作り、読み方、配置方法、検索方法などを比べます。文書以外のグラフを、ほかの研究の方法も含めた配置方法で描いて比べます。自分のグラフも入力できます。</dd>
                     </dl>
                     <h4>保存と共有</h4>
                     <p>図はSVG、検索結果はCSVで保存できます。生成した後のURLを開くと、同じ文章と設定で図を作り直します。検索対象のデータの内容は、画面右上の「データ」で確かめられます。</p>

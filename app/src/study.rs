@@ -8,15 +8,22 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
+use crate::dataset::Dataset;
 use crate::graph::{path_lengths, Graph};
 use crate::layout::{self, Fit, LayoutType};
 use crate::overview::{self, MapLayout};
+use crate::split::shuffled;
+use crate::tokenizer::Tokenizer;
 
 /// 入力できるグラフの大きさ。クロスエントロピー法が数秒で終わる範囲にする
 const MAX_NODES: usize = 500;
 const MAX_EDGES: usize = 5000;
 /// 配置方法によっては、2点以下のグラフを計算できない
 const MIN_NODES: usize = 3;
+/// 共起ネットワークに使う、文書、単語、線の数。報告の11.2と同じ
+const WORD_DOCUMENTS: usize = 600;
+const WORDS: usize = 120;
+const WORD_EDGES: usize = 240;
 
 /// 同梱のグラフ。書式はファイルの先頭にある
 static SAMPLES: LazyLock<Vec<Sample>> = LazyLock::new(|| parse_samples(include_str!("../data/graphs.txt")));
@@ -220,6 +227,50 @@ fn parse_edges(text: &str) -> Result<(Graph, Vec<String>, usize), String> {
     let kept = largest.iter().map(|&old| graph[old].iter().map(|j| position[j]).collect()).collect();
     let labels = largest.iter().map(|&old| names[old].clone()).collect();
     Ok((kept, labels, names.len() - largest.len()))
+}
+
+/// 検索対象のデータから、共起ネットワークの線の一覧を作る。書式は[`Request::edges`]と同じ。
+///
+/// 無作為に選んだ文書で、よく出る名詞か英単語を、同じ文書に出る度合い(Jaccard係数)の大きい順に結ぶ。
+/// 3割を超える文書に出る単語は、どの話題にも出るため使わない。
+pub fn word_network(dataset: &Dataset, tokenizer: &Tokenizer, seed: u32) -> Result<String, String> {
+    let index = &dataset.index;
+    let documents: Vec<usize> = shuffled(index.len(), seed).into_iter().take(WORD_DOCUMENTS).collect();
+    let mut appears: HashMap<u32, Vec<usize>> = HashMap::new();
+    for &document in &documents {
+        for &(term, _) in &index.counts()[document] {
+            appears.entry(term).or_default().push(document);
+        }
+    }
+    let word = |term: u32| index.words()[term as usize].as_str();
+    let is_usable = |word: &str| {
+        word.chars().count() >= 2
+            && word.chars().all(char::is_alphanumeric)
+            && word.chars().any(char::is_alphabetic)
+            && tokenizer.is_topic_word(word)
+    };
+    let mut terms: Vec<(u32, HashSet<usize>)> = appears
+        .into_iter()
+        .filter(|(term, found)| found.len() >= 3 && found.len() * 10 <= documents.len() * 3 && is_usable(word(*term)))
+        .map(|(term, found)| (term, found.into_iter().collect()))
+        .collect();
+    terms.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(a.0.cmp(&b.0)));
+    terms.truncate(WORDS);
+    let mut pairs = Vec::new();
+    for (i, (_, a)) in terms.iter().enumerate() {
+        for (k, (_, b)) in terms.iter().enumerate().skip(i + 1) {
+            let common = a.intersection(b).count();
+            if common > 0 {
+                pairs.push((common as f64 / (a.len() + b.len() - common) as f64, i, k));
+            }
+        }
+    }
+    pairs.sort_by(|a, b| b.0.total_cmp(&a.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+    pairs.truncate(WORD_EDGES);
+    if pairs.len() < MIN_NODES {
+        return Err("一緒に出てくる単語が少なく、共起ネットワークを作れません。".to_owned());
+    }
+    Ok(pairs.iter().map(|&(_, i, k)| format!("{}\t{}\n", word(terms[i].0), word(terms[k].0))).collect())
 }
 
 /// 同梱のファイルを読む。内容はテストで確かめるため、書式の誤りは異常終了にする。

@@ -37,7 +37,7 @@ impl GraphType {
 
 /// `vectors`はノルム1に正規化済みであること。`vocabulary`は単語IDの上限。
 pub fn build(kind: GraphType, vectors: &[Vector], vocabulary: usize) -> Graph {
-    let similarity = similarities(vectors, vocabulary);
+    let similarity = distances(vectors, vocabulary);
     match kind {
         GraphType::Knn => knn(&similarity),
         GraphType::Mst => mst(&similarity),
@@ -49,7 +49,7 @@ pub fn build(kind: GraphType, vectors: &[Vector], vocabulary: usize) -> Graph {
 /// 全ノード間の距離(1 - コサイン類似度)を求める。
 ///
 /// 同点の扱いがC版と変わらないよう、行`i`の単語順に1から引いていく。
-fn similarities(vectors: &[Vector], vocabulary: usize) -> Vec<Vec<f64>> {
+pub(crate) fn distances(vectors: &[Vector], vocabulary: usize) -> Vec<Vec<f64>> {
     let mut inverted = vec![Vec::new(); vocabulary];
     for (i, vector) in vectors.iter().enumerate() {
         for &(term, weight) in vector {

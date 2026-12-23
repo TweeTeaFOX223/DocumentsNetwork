@@ -16,4 +16,5 @@ pub mod split;
 pub mod study;
 pub mod tokenizer;
 pub mod topics;
+pub mod trial;
 pub mod validation;

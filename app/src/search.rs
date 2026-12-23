@@ -215,6 +215,15 @@ impl Index {
         &self.counts
     }
 
+    /// 文書の単語を空白で区切ったもの。同じ単語はまとめてあるが、検索の結果は元の文書と変わらない。
+    pub(crate) fn text(&self, document: usize) -> String {
+        let words = self.counts[document].iter();
+        words
+            .flat_map(|&(term, count)| std::iter::repeat_n(self.words[term as usize].as_str(), count as usize))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
     /// 検索対象の全文書の、ノルム1に正規化したTF-IDFベクトル。
     ///
     /// クエリを含めずにIDFを計算するため、全文書に現れる単語の重みは0になる。
@@ -782,6 +791,17 @@ pub fn cosine(a: &Vector, b: &Vector) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 索引から取り出した単語でも同じ検索結果になる() {
+        let documents = ["猫 が 鳴く 猫 空", "犬 が 走る", "鳥 が 飛ぶ 空", "犬 と 猫"];
+        let index = Index::new(documents);
+        assert_eq!(index.text(0), "猫 猫 が 鳴く 空");
+        let search = |query: &str| -> Vec<_> {
+            index.search(query, 5).hits.into_iter().map(|hit| (hit.document, hit.similarity, hit.keyword)).collect()
+        };
+        assert_eq!(search(&index.text(0)), search(documents[0]));
+    }
 
     fn index() -> Index {
         Index::new(["犬 が 走る", "猫 が 走る", "車 が 走る 走る", "犬 が 鳴く"])

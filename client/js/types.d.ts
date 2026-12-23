@@ -141,6 +141,29 @@ export interface StudyReply {
     seconds: number;
 }
 
+/** /api/trialの応答。値は、クエリ、方法、指標の順に並ぶ */
+export interface TrialReply {
+    rows: string[];
+    metrics: TrialMetric[];
+    /** ほかの行と比べる基準にする行 */
+    base: number | null;
+    /** 最も良い方法の割合を数える、先頭からの行の数 */
+    contest: number | null;
+    values: (number | null)[][][];
+    skipped: number;
+    hasMore: boolean;
+}
+
+export interface TrialMetric {
+    name: string;
+    digits: number;
+    isPercent: boolean;
+    /** 良し悪しを決めない値はnull */
+    isHigh: boolean | null;
+    /** 正解の決め方。正解を使わない値はnull */
+    judge: "auto" | "category" | null;
+}
+
 export interface LogRecord {
     timestamp: string;
     request: GraphRequest;

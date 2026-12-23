@@ -161,12 +161,41 @@
     width: auto;
     max-width: 100%;
 }
-#study-seed {
+#study-seed,
+#trial-seed,
+#trial-count {
     width: 120px;
     min-height: 30px;
     padding: 3px 6px;
     border: 1px solid var(--border-input);
     border-radius: 6px;
+}
+#trial-count {
+    width: 90px;
+}
+.trial-option {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+}
+.trial-option[hidden] {
+    display: none;
+}
+/* 指標の名前が長いため、見出しと方法の名前を折り返す */
+#trial-result .compare-table thead th,
+#trial-result .compare-table th:first-child {
+    white-space: normal;
+}
+#trial-result .compare-table thead th:not(:first-child) {
+    min-width: 6.5em;
+    max-width: 10em;
+}
+#trial-result .compare-table th:first-child {
+    min-width: 14em;
+}
+#trial-result .compare-table th,
+#trial-result .compare-table td {
+    padding: 5px 8px;
 }
 #study-own {
     display: grid;

@@ -27,6 +27,7 @@ use crate::semantic::{Embedding, Semantic};
 use crate::split::Splitter;
 use crate::study;
 use crate::tokenizer::Tokenizer;
+use crate::trial;
 use crate::validation::thousands;
 
 /// 受け付けるリクエストの上限
@@ -303,6 +304,8 @@ pub fn router(app: Arc<App>, access: Access) -> Router {
         .route("/api/map", get(map_api))
         .route("/api/map/documents/{id}", get(map_document))
         .route("/api/study", get(study_samples).post(study_draw))
+        .route("/api/study/words", post(study_words))
+        .route("/api/trial", post(trial_api))
         .nest("/api/v1", api::router(access.origins))
         .fallback(asset)
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
@@ -385,6 +388,32 @@ async fn study_samples() -> Response {
 /// 文書以外のグラフを、指定した方法で配置する(「追加の検討」タブで使う)。
 async fn study_draw(Json(request): Json<study::Request>) -> Response {
     run(move || study::draw(&request).map_err(BadRequest)).await
+}
+
+#[derive(Deserialize)]
+struct WordsRequest {
+    collection: Option<String>,
+    #[serde(default)]
+    seed: u32,
+}
+
+/// 検索対象のデータから作った共起ネットワークの、線の一覧(「追加の検討」タブで使う)。
+async fn study_words(State(app): State<Arc<App>>, Json(request): Json<WordsRequest>) -> Response {
+    run(move || {
+        let collection = app.required_collection(request.collection.as_deref())?;
+        let edges = study::word_network(&collection.dataset, &app.tokenizer, request.seed).map_err(BadRequest)?;
+        Ok(json!({ "edges": edges }))
+    })
+    .await
+}
+
+/// 検索対象の文書から多数のクエリを作り、方法を比べる(「追加の検討」タブで使う)。
+async fn trial_api(State(app): State<Arc<App>>, Json(request): Json<trial::Request>) -> Response {
+    run(move || {
+        let collection = app.required_collection(request.collection.as_deref())?;
+        trial::run(&app, &collection, &request).map_err(BadRequest)
+    })
+    .await
 }
 
 #[derive(Deserialize)]

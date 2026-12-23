@@ -45,9 +45,9 @@ pub struct Topic {
 }
 
 /// 分割の1単位(文か、短い文をつなげたもの)。
-struct Unit {
-    text: String,
-    words: Vec<String>,
+pub(crate) struct Unit {
+    pub text: String,
+    pub words: Vec<String>,
 }
 
 /// 検索対象ごとに1度だけ作る、分割の準備。
@@ -96,9 +96,7 @@ impl Splitter {
         exclude: Option<usize>,
     ) -> Result<Vec<Topic>, String> {
         let units = units(text, tokenizer, MAX_UNITS)?;
-        let penalty = if units.len() > 1 { self.penalty(dataset, tokenizer, units.len())? } else { 0.0 };
-        let exclude: Vec<usize> = exclude.into_iter().collect();
-        let blocks = partition(&self.similarities(&dataset.index, &units, &exclude), penalty);
+        let blocks = self.assign(dataset, tokenizer, &units, exclude.as_slice())?;
         let mut topics: Vec<Topic> = Vec::new();
         for (i, (unit, block)) in units.iter().zip(&blocks).enumerate() {
             if i == 0 || *block != blocks[i - 1] {
@@ -116,13 +114,21 @@ impl Splitter {
         Ok(topics)
     }
 
-    /// 文の検索結果。上位の文書とコサイン類似度を、ノルム1にしたもの。
-    fn results(&self, index: &Index, words: &[String], exclude: &[usize]) -> Vector {
-        let mut counts: HashMap<u32, f64> = HashMap::new();
-        for term in words.iter().filter_map(|word| index.term(word)) {
-            *counts.entry(term).or_default() += 1.0;
-        }
-        let mut query: Vector = counts.into_iter().map(|(term, n)| (term, n * self.idf[term as usize])).collect();
+    /// 文ごとの話題の番号。0から始まり、続いた文だけが同じ番号になる。
+    pub(crate) fn assign(
+        &self,
+        dataset: &Dataset,
+        tokenizer: &Tokenizer,
+        units: &[Unit],
+        exclude: &[usize],
+    ) -> Result<Vec<usize>, String> {
+        let penalty = if units.len() > 1 { self.penalty(dataset, tokenizer, units.len())? } else { 0.0 };
+        Ok(partition(&self.similarities(&dataset.index, units, exclude), penalty))
+    }
+
+    /// 単語の出現回数で表した文章と、すべての文書の類似度。順位はコサイン類似度と同じ。
+    pub(crate) fn scores(&self, counts: &HashMap<u32, f64>, exclude: &[usize]) -> Vec<f64> {
+        let mut query: Vector = counts.iter().map(|(&term, n)| (term, n * self.idf[term as usize])).collect();
         // 足す順番を決めて、同じ文章からいつも同じ結果を得る
         query.sort_unstable_by_key(|&(term, _)| term);
         let mut scores = vec![0.0; self.documents];
@@ -134,6 +140,16 @@ impl Splitter {
         for &document in exclude.iter().filter(|&&document| document < self.documents) {
             scores[document] = 0.0;
         }
+        scores
+    }
+
+    /// 文の検索結果。上位の文書とコサイン類似度を、ノルム1にしたもの。
+    fn results(&self, index: &Index, words: &[String], exclude: &[usize]) -> Vector {
+        let mut counts: HashMap<u32, f64> = HashMap::new();
+        for term in words.iter().filter_map(|word| index.term(word)) {
+            *counts.entry(term).or_default() += 1.0;
+        }
+        let scores = self.scores(&counts, exclude);
         let mut best: Vector = (0..).zip(scores).filter(|&(_, score)| score > 0.0).collect();
         if best.len() > RESULTS {
             best.select_nth_unstable_by(RESULTS - 1, |a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -167,7 +183,7 @@ impl Splitter {
 
     /// 文書を1〜3件つないだ、文が`length`個以下の文章で、元の文書の境目を最もよく当てる罰則。
     fn calibrate(&self, dataset: &Dataset, tokenizer: &Tokenizer, length: usize) -> Result<f64, String> {
-        let pool = shuffled(dataset.texts.len());
+        let pool = shuffled(dataset.texts.len(), 1);
         if pool.len() < 3 {
             return Ok(DEFAULT_PENALTY);
         }
@@ -220,9 +236,9 @@ impl Splitter {
     }
 }
 
-/// 0から`count - 1`までを、いつも同じ順に並べ替えたもの。
-fn shuffled(count: usize) -> Vec<usize> {
-    let mut rng = Rng::new(1);
+/// 0から`count - 1`までを、種で決まる順に並べ替えたもの。
+pub(crate) fn shuffled(count: usize, seed: u32) -> Vec<usize> {
+    let mut rng = Rng::new(seed);
     let mut order: Vec<usize> = (0..count).collect();
     for i in (1..count).rev() {
         let random = (u64::from(rng.next()) << 15 | u64::from(rng.next())) as usize;
@@ -256,7 +272,7 @@ fn tokenize<'a>(sentence: &'a str, tokenizer: &Tokenizer) -> Result<(&'a str, Ve
 }
 
 /// 文章の先頭から最大`count`個の文。長い文書でも、使う部分だけを単語に分ける。
-fn leading_units(text: &str, tokenizer: &Tokenizer, count: usize) -> Result<Vec<Unit>, String> {
+pub(crate) fn leading_units(text: &str, tokenizer: &Tokenizer, count: usize) -> Result<Vec<Unit>, String> {
     let mut used = Vec::new();
     let (mut units, mut words) = (0, 0);
     for sentence in sentences(text) {
@@ -344,7 +360,7 @@ fn partition(similarities: &[Vec<f64>], penalty: f64) -> Vec<usize> {
 }
 
 /// 2つの文が同じまとまりに入るかどうかの判定が、`owners`と一致する組の割合。
-fn agreement(blocks: &[usize], owners: &[usize]) -> f64 {
+pub(crate) fn agreement(blocks: &[usize], owners: &[usize]) -> f64 {
     let n = blocks.len();
     if n < 2 {
         return 1.0;
@@ -463,12 +479,13 @@ mod tests {
 
     #[test]
     fn 並べ替えはすべての番号を1度ずつ含む() {
-        let mut order = shuffled(1000);
-        assert_eq!(order, shuffled(1000));
+        let mut order = shuffled(1000, 1);
+        assert_eq!(order, shuffled(1000, 1));
+        assert_ne!(order, shuffled(1000, 2));
         assert!(!order.is_sorted());
         order.sort_unstable();
         assert!(order.into_iter().eq(0..1000));
-        assert!(shuffled(0).is_empty());
+        assert!(shuffled(0, 1).is_empty());
     }
 
     #[test]
