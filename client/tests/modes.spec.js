@@ -37,7 +37,7 @@ test("元論文だけモードでは、論文の手法と評価指標だけを�
     await expect(page.locator("#run-all-combinations")).toContainText("(48通り)");
     page.on("dialog", (dialog) => dialog.accept());
     await page.click("#run-all-combinations");
-    await expect(page.locator("#generation-status")).toContainText("(48/48)", { timeout: 60_000 });
+    await expect(page.locator("#generation-status")).toContainText("(48/48)", { timeout: 180_000 });
     const { data } = await readDownload(page, () => page.locator("#experiment-results").getByRole("button", { name: "CSVで保存" }).click());
     const lines = data.toString().replace("\ufeff", "").trim().split("\r\n");
     expect(lines[0]).toBe("文章,配置方法,グラフの種類,検索件数,cv,on,ノード数,エッジ数,乱数の種,所要時間（ミリ秒）");

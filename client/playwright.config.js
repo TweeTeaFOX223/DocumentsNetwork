@@ -1,15 +1,17 @@
 import { defineConfig } from "@playwright/test";
 
 const port = 3970;
+// CIの計算は手元より遅いため、結果が出るまで長く待つ
+const isCi = Boolean(process.env.CI);
 
 export default defineConfig({
     testDir: "tests",
     fullyParallel: true,
-    forbidOnly: Boolean(process.env.CI),
+    forbidOnly: isCi,
     workers: 4,
-    timeout: 90_000,
-    expect: { timeout: 15_000 },
-    reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
+    timeout: isCi ? 240_000 : 90_000,
+    expect: { timeout: isCi ? 60_000 : 15_000 },
+    reporter: isCi ? [["list"], ["github"], ["html", { open: "never" }]] : "list",
     use: {
         baseURL: `http://localhost:${port}`,
         viewport: { width: 1440, height: 900 },
